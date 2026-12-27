@@ -119,6 +119,18 @@ export {
 } from './scoring.js';
 
 export {
+  calculateCostOfAmbiguity,
+  computeBriefReadiness,
+  type AmbiguityRiskCategory,
+  type ReadinessBand,
+  type AmbiguityLineItem,
+  type CategoryHourRange,
+  type CostOfAmbiguityReport,
+  type BriefReadinessBreakdown,
+  type BriefReadinessReport,
+} from './readiness.js';
+
+export {
   AuditSourceSchema,
   AuditEntrySchema,
   ReingestRequestSchema,

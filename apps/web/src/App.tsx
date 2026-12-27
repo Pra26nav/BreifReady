@@ -17,6 +17,7 @@ import {
 import {
   ROLE_PRESETS,
   ROLE_PRESET_LIST,
+  computeBriefReadiness,
   type AuditEntry,
   type BriefDeliverableItem,
   type BriefScopeItem,
@@ -63,6 +64,7 @@ import {
 } from './components/ReviewFindingsPanel';
 import { EditableBriefPanel } from './components/EditableBriefPanel';
 import { EditableQuestionsPanel } from './components/EditableQuestionsPanel';
+import { ReadinessMeterCard } from './components/ReadinessMeterCard';
 import { AuditLogPanel } from './components/AuditLogPanel';
 import { ClientReplyDrawer } from './components/ClientReplyDrawer';
 import {
@@ -188,6 +190,9 @@ export default function App() {
     activeBrief?.sourceText ?? initialSample.text,
   );
   const [payload, setPayload] = useState<ReviewPayload | null>(null);
+  const [previousReadinessScore, setPreviousReadinessScore] = useState<
+    number | null
+  >(null);
   const [replyCount, setReplyCount] = useState<number>(0);
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
   const [isReplyDrawerOpen, setIsReplyDrawerOpen] = useState<boolean>(false);
@@ -318,6 +323,11 @@ export default function App() {
           response.payload,
           preserveEdits,
         );
+        setPreviousReadinessScore(
+          preserveRevision && payload
+            ? computeBriefReadiness(payload).score
+            : null,
+        );
         setPayload(response.payload);
         setAnalyzedText(text);
         setTransport(response.transport);
@@ -421,6 +431,7 @@ export default function App() {
     },
     [
       applyPayloadRespectingEdits,
+      payload,
       showToast,
       simulateApiOff,
       updateStore,
@@ -530,6 +541,7 @@ export default function App() {
         true,
       );
 
+      setPreviousReadinessScore(computeBriefReadiness(payload).score);
       setPayload(response.result.payload);
       setAnalyzedText(response.result.combinedSourceText);
       setRawRequest(response.result.combinedSourceText);
@@ -1522,6 +1534,13 @@ export default function App() {
             </h2>
 
             {/* Underline Tab Bar matching Stitch Reference */}
+            {payload && (
+              <ReadinessMeterCard
+                payload={payload}
+                previousScore={previousReadinessScore}
+              />
+            )}
+
             <div
               role="tablist"
               aria-label="Audit workspace sections"
