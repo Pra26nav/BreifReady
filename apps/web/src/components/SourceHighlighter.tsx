@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import type { ExtractedItem, VagueFlag } from '@briefready/analyzer';
 
@@ -40,25 +40,34 @@ export function SourceHighlighter({
   onSelectItem,
 }: SourceHighlighterProps) {
   const activeMarkRef = useRef<HTMLElement | null>(null);
+  const [pulseNonce, setPulseNonce] = useState<number | null>(null);
 
   useEffect(() => {
     if (
       !selection ||
       selection.startOffset === null ||
-      selection.endOffset === null ||
-      !activeMarkRef.current
+      selection.endOffset === null
     ) {
       return;
     }
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setPulseNonce(selection.nonce);
+    const timer = window.setTimeout(() => {
+      setPulseNonce((prev) => (prev === selection.nonce ? null : prev));
+    }, 1400);
 
-    activeMarkRef.current.scrollIntoView({
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-      block: 'center',
-    });
+    if (activeMarkRef.current) {
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      activeMarkRef.current.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    }
+
+    return () => window.clearTimeout(timer);
   }, [selection]);
 
   if (!rawText) {
@@ -145,9 +154,18 @@ export function SourceHighlighter({
       const attachRef = !assignedActiveRef && (isSelectedFlag || isSelectedParent);
       if (attachRef) assignedActiveRef = true;
 
+      const shouldPulse =
+        pulseNonce !== null &&
+        selection?.nonce === pulseNonce &&
+        (isSelectedFlag || isSelectedParent);
+
       nodes.push(
         <mark
           key={`v-${start}-${end}`}
+          id={`span-${start}-${end}`}
+          data-span-start={start}
+          data-span-end={end}
+          data-span-status="vague"
           ref={attachRef ? activeMarkRef : undefined}
           role="button"
           tabIndex={0}
@@ -166,7 +184,7 @@ export function SourceHighlighter({
               : isSelectedParent
                 ? 'mark-unclear-active'
                 : ''
-          }`}
+          } ${shouldPulse ? 'mark-pulse' : ''}`}
         >
           {text}
         </mark>,
@@ -177,10 +195,18 @@ export function SourceHighlighter({
         selection.key === unclearItem.id;
       const attachRef = !assignedActiveRef && isSelectedItem;
       if (attachRef) assignedActiveRef = true;
+      const shouldPulse =
+        pulseNonce !== null &&
+        selection?.nonce === pulseNonce &&
+        isSelectedItem;
 
       nodes.push(
         <mark
           key={`u-${start}-${end}`}
+          id={`span-${start}-${end}`}
+          data-span-start={start}
+          data-span-end={end}
+          data-span-status="Unclear"
           ref={attachRef ? activeMarkRef : undefined}
           role="button"
           tabIndex={0}
@@ -195,7 +221,7 @@ export function SourceHighlighter({
           }}
           className={`mark-unclear cursor-pointer ${
             isSelectedItem ? 'mark-unclear-active' : ''
-          }`}
+          } ${shouldPulse ? 'mark-pulse' : ''}`}
         >
           {text}
         </mark>,
@@ -206,10 +232,18 @@ export function SourceHighlighter({
         selection.key === confirmedItem.id;
       const attachRef = !assignedActiveRef && isSelectedItem;
       if (attachRef) assignedActiveRef = true;
+      const shouldPulse =
+        pulseNonce !== null &&
+        selection?.nonce === pulseNonce &&
+        isSelectedItem;
 
       nodes.push(
         <mark
           key={`c-${start}-${end}`}
+          id={`span-${start}-${end}`}
+          data-span-start={start}
+          data-span-end={end}
+          data-span-status="Confirmed"
           ref={attachRef ? activeMarkRef : undefined}
           role="button"
           tabIndex={0}
@@ -224,7 +258,7 @@ export function SourceHighlighter({
           }}
           className={`mark-confirmed cursor-pointer ${
             isSelectedItem ? 'mark-confirmed-active' : ''
-          }`}
+          } ${shouldPulse ? 'mark-pulse' : ''}`}
         >
           {text}
         </mark>,

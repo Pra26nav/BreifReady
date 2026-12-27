@@ -1,8 +1,10 @@
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   Copy,
+  Download,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -18,10 +20,37 @@ interface EditableQuestionsPanelProps {
   missingDecisions: MissingDecisionKey[];
   onChangeQuestions: (questions: PrioritizedQuestion[]) => void;
   onCopyMarkdown: () => void;
+  onDownloadMarkdown?: () => void;
   onCopyPlainText: () => void;
 }
 
 const PRIORITIES: QuestionPriority[] = ['high', 'medium', 'low'];
+
+const PRIORITY_IMPACT_ORDER: Record<QuestionPriority, number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+const SOURCE_IMPACT_ORDER: Record<PrioritizedQuestion['source'], number> = {
+  missing_decision: 0,
+  unclear_item: 1,
+  vague_flag: 2,
+  preset_gap: 3,
+  unresolved_field: 4,
+};
+
+export function sortQuestionsByUnblockImpact(
+  items: readonly PrioritizedQuestion[],
+): PrioritizedQuestion[] {
+  const sorted = [...items].sort(
+    (a, b) =>
+      PRIORITY_IMPACT_ORDER[a.priority] - PRIORITY_IMPACT_ORDER[b.priority] ||
+      SOURCE_IMPACT_ORDER[a.source] - SOURCE_IMPACT_ORDER[b.source] ||
+      a.rank - b.rank,
+  );
+  return reRank(sorted);
+}
 
 function reRank(items: PrioritizedQuestion[]): PrioritizedQuestion[] {
   return items.map((q, idx) => ({ ...q, rank: idx + 1 }));
@@ -32,6 +61,7 @@ export function EditableQuestionsPanel({
   missingDecisions,
   onChangeQuestions,
   onCopyMarkdown,
+  onDownloadMarkdown,
   onCopyPlainText,
 }: EditableQuestionsPanelProps) {
   const updateQuestion = (
@@ -86,6 +116,15 @@ export function EditableQuestionsPanel({
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Add question
           </button>
+          <button
+            type="button"
+            onClick={() => onChangeQuestions(sortQuestionsByUnblockImpact(questions))}
+            className="inline-flex items-center gap-1 rounded-md border border-border-stone bg-well px-2.5 py-1.5 text-xs font-medium text-ink-muted hover:border-border-strong hover:text-ink"
+            title="Sort client questions by unblock impact (high priority & missing decisions first)"
+          >
+            <ArrowUpDown className="h-3.5 w-3.5" aria-hidden="true" />
+            Sort by unblock impact
+          </button>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -96,6 +135,16 @@ export function EditableQuestionsPanel({
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             Copy Markdown
           </button>
+          {onDownloadMarkdown && (
+            <button
+              type="button"
+              onClick={onDownloadMarkdown}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-brand hover:bg-brand-soft hover:text-brand"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Download .md
+            </button>
+          )}
           <button
             type="button"
             onClick={onCopyPlainText}

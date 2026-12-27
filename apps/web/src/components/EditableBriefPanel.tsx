@@ -1,4 +1,12 @@
-import { CheckSquare, Plus, Square, Trash2, Copy, FileText } from 'lucide-react';
+import {
+  CheckSquare,
+  Download,
+  Plus,
+  Square,
+  Trash2,
+  Copy,
+  FileText,
+} from 'lucide-react';
 import {
   TO_BE_CONFIRMED,
   type BriefDeliverableItem,
@@ -16,6 +24,7 @@ interface EditableBriefPanelProps {
   onChangeScopeItems: (items: BriefScopeItem[]) => void;
   onChangeDeliverables: (items: BriefDeliverableItem[]) => void;
   onCopyMarkdown: () => void;
+  onDownloadMarkdown?: () => void;
   onCopyPlainText: () => void;
 }
 
@@ -36,6 +45,7 @@ export function EditableBriefPanel({
   onChangeScopeItems,
   onChangeDeliverables,
   onCopyMarkdown,
+  onDownloadMarkdown,
   onCopyPlainText,
 }: EditableBriefPanelProps) {
   const updateScope = (index: number, patch: Partial<BriefScopeItem>) => {
@@ -114,6 +124,16 @@ export function EditableBriefPanel({
             <Copy className="h-3.5 w-3.5" aria-hidden="true" />
             Copy Markdown
           </button>
+          {onDownloadMarkdown && (
+            <button
+              type="button"
+              onClick={onDownloadMarkdown}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border-strong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-brand hover:bg-brand-soft hover:text-brand"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              Download .md
+            </button>
+          )}
           <button
             type="button"
             onClick={onCopyPlainText}
@@ -145,6 +165,9 @@ export function EditableBriefPanel({
           type="text"
           value={projectTitle}
           onChange={(e) => onChangeTitle(e.target.value)}
+          onBlur={() => {
+            if (!projectTitle.trim()) onChangeTitle(TO_BE_CONFIRMED);
+          }}
           placeholder={TO_BE_CONFIRMED}
           className={`w-full rounded-lg border bg-surface px-3 py-2 font-serif text-xl font-medium text-ink focus:border-ink focus:outline-none ${
             isUnresolved(projectTitle)
@@ -174,6 +197,9 @@ export function EditableBriefPanel({
           rows={3}
           value={summary}
           onChange={(e) => onChangeSummary(e.target.value)}
+          onBlur={() => {
+            if (!summary.trim()) onChangeSummary(TO_BE_CONFIRMED);
+          }}
           placeholder={TO_BE_CONFIRMED}
           className={`w-full resize-y rounded-lg border bg-surface px-3 py-2 text-sm leading-relaxed text-ink focus:border-ink focus:outline-none ${
             isUnresolved(summary)
@@ -287,6 +313,14 @@ export function EditableBriefPanel({
                         onChange={(e) =>
                           updateDeliverable(index, { value: e.target.value })
                         }
+                        onBlur={() => {
+                          if (!item.value.trim()) {
+                            updateDeliverable(index, {
+                              value: TO_BE_CONFIRMED,
+                              status: 'Missing',
+                            });
+                          }
+                        }}
                         placeholder={TO_BE_CONFIRMED}
                         className={`w-full rounded border bg-surface px-2 py-1 text-xs text-ink focus:border-ink focus:outline-none ${
                           isUnresolved(item.value)
@@ -369,6 +403,14 @@ export function EditableBriefPanel({
                 aria-label={`Scope item ${index + 1} value`}
                 value={scope.value}
                 onChange={(e) => updateScope(index, { value: e.target.value })}
+                onBlur={() => {
+                  if (!scope.value.trim()) {
+                    updateScope(index, {
+                      value: TO_BE_CONFIRMED,
+                      status: 'Missing',
+                    });
+                  }
+                }}
                 placeholder={TO_BE_CONFIRMED}
                 className={`w-full resize-y rounded border bg-surface px-2 py-1.5 text-xs leading-relaxed text-ink focus:border-ink focus:outline-none ${
                   isUnresolved(scope.value)

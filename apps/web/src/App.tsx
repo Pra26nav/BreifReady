@@ -1662,6 +1662,7 @@ export default function App() {
                             void handleCopyMarkdown();
                           })
                         }
+                        onDownloadMarkdown={() => void handleDownloadMarkdown()}
                         onCopyPlainText={() =>
                           requireAuthFor('copy_plain_text', () => {
                             void handleCopyPlainText();
@@ -1690,6 +1691,7 @@ export default function App() {
                             void handleCopyMarkdown();
                           })
                         }
+                        onDownloadMarkdown={() => void handleDownloadMarkdown()}
                         onCopyPlainText={() =>
                           requireAuthFor('copy_plain_text', () => {
                             void handleCopyPlainText();

@@ -259,13 +259,35 @@ export function ReviewFindingsPanel({
                     : 'border-border-stone hover:border-border-strong'
                 }`}
               >
-                {/* Status + Category Row */}
+                {/* Status + Category + Exact Offset Row */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge status={item.status} />
+                    <button
+                      type="button"
+                      onClick={() => onSelectItem(item)}
+                      className="rounded-full transition-opacity hover:opacity-85"
+                      title={
+                        hasQuote
+                          ? `Click to highlight span [${item.startOffset}, ${item.endOffset}) in source`
+                          : 'Missing item — no source span to highlight'
+                      }
+                    >
+                      <StatusBadge status={item.status} />
+                    </button>
                     <span className="font-mono text-[11px] font-medium text-ink-subtle">
                       {CATEGORY_DISPLAY[item.category]}
                     </span>
+                    {hasQuote && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectItem(item)}
+                        data-testid={`offset-badge-${item.id}`}
+                        className="rounded bg-well px-1.5 py-0.5 font-mono text-[10.5px] font-medium text-ink-subtle hover:bg-brand-soft hover:text-brand"
+                        title="Click to scroll to and pulse this exact substring in the left pane"
+                      >
+                        [{item.startOffset}, {item.endOffset})
+                      </button>
+                    )}
                     {resolvedFromReply && (
                       <span className="rounded-full border border-confirmed-border/60 bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-confirmed">
                         Resolved by reply
@@ -283,7 +305,10 @@ export function ReviewFindingsPanel({
                 </div>
 
                 {/* Title & Rationale */}
-                <h3 className="mt-2.5 text-[15px] font-semibold leading-snug text-ink">
+                <h3
+                  onClick={() => onSelectItem(item)}
+                  className="mt-2.5 cursor-pointer text-[15px] font-semibold leading-snug text-ink hover:text-brand"
+                >
                   {buildCardHeadline(item)}
                 </h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
@@ -389,20 +414,32 @@ export function ReviewFindingsPanel({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-unclear-border/80 bg-unclear-bg px-2 py-0.5 text-[11px] font-semibold text-unclear">
+                    <button
+                      type="button"
+                      onClick={() => onSelectFlag(index, flag)}
+                      className="inline-flex items-center gap-1 rounded-full border border-unclear-border/80 bg-unclear-bg px-2 py-0.5 text-[11px] font-semibold text-unclear hover:opacity-85"
+                      title="Click to scroll to and pulse this vague term in the left pane"
+                    >
                       <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                       Vague term
-                    </span>
+                    </button>
                     <span className="font-mono text-[11px] font-medium text-ink-subtle">
                       Lexicon · &ldquo;{flag.term}&rdquo;
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] text-ink-subtle">
+                  <button
+                    type="button"
+                    onClick={() => onSelectFlag(index, flag)}
+                    className="rounded bg-well px-1.5 py-0.5 font-mono text-[11px] text-ink-subtle hover:bg-unclear-bg hover:text-unclear"
+                  >
                     [{flag.startOffset}, {flag.endOffset})
-                  </span>
+                  </button>
                 </div>
 
-                <h3 className="mt-2.5 text-[15px] font-semibold text-ink">
+                <h3
+                  onClick={() => onSelectFlag(index, flag)}
+                  className="mt-2.5 cursor-pointer text-[15px] font-semibold text-ink hover:text-unclear"
+                >
                   Ambiguous qualifier: &ldquo;{flag.quote}&rdquo;
                 </h3>
                 <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">

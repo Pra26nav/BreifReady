@@ -19,20 +19,22 @@ export interface EditableBriefState {
 
 export function formatEditedBriefAsMarkdown(state: EditableBriefState): string {
   const presetName = ROLE_PRESETS[state.preset].name;
+  const title = state.projectTitle.trim() || 'To be confirmed';
+  const summary = state.summary.trim() || 'To be confirmed';
   const lines: string[] = [
-    `# ${state.projectTitle || 'To be confirmed'}`,
+    `# ${title}`,
     '',
     `- **Preset:** ${presetName}`,
     `- **Model:** ${state.modelUsage.provider} / ${state.modelUsage.model} (${state.modelUsage.mode})`,
     '',
     '## Summary',
-    state.summary || 'To be confirmed',
+    summary,
     '',
     '## Scope Items',
     ...(state.scopeItems.length > 0
       ? state.scopeItems.map(
           (item) =>
-            `- **[${item.status}] ${item.label || 'Untitled item'}:** ${item.value || 'To be confirmed'}`,
+            `- **[${item.status}] ${item.label.trim() || 'Untitled item'}:** ${item.value.trim() || 'To be confirmed'}`,
         )
       : ['- To be confirmed']),
     '',
@@ -40,7 +42,7 @@ export function formatEditedBriefAsMarkdown(state: EditableBriefState): string {
     ...(state.deliverablesChecklist.length > 0
       ? state.deliverablesChecklist.map((item) => {
           const box = item.status === 'Confirmed' ? '[x]' : '[ ]';
-          return `- ${box} **${item.label || 'Deliverable'}** (${item.status}) — ${item.value || 'To be confirmed'}`;
+          return `- ${box} **${item.label.trim() || 'Deliverable'}** (${item.status}) — ${item.value.trim() || 'To be confirmed'}`;
         })
       : ['- [ ] To be confirmed']),
     '',
@@ -48,7 +50,7 @@ export function formatEditedBriefAsMarkdown(state: EditableBriefState): string {
     ...(state.questions.length > 0
       ? state.questions.map(
           (q, idx) =>
-            `${idx + 1}. **[${q.priority.toUpperCase()}]** ${q.question || 'To be confirmed'}`,
+            `${idx + 1}. **[${q.priority.toUpperCase()}]** ${q.question.trim() || 'To be confirmed'}`,
         )
       : ['- None']),
   ];
