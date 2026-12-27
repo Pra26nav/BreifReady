@@ -209,4 +209,63 @@ describe('BriefReady API', () => {
     expect(analyzeBody.sanitization.prompt_injection_neutralized).toBe(true);
     expect(analyzeBody.vagueFlags.map((f) => f.term)).toContain('quickly');
   });
+
+  it('handles API_OFFLINE across health, extract, reingest, and analyze', async () => {
+    const headers = {
+      'Content-Type': 'application/json',
+      'x-simulate-api-off': 'true',
+    };
+
+    const healthRes = await fetch(`${baseUrl}/api/health`, {
+      headers: { 'x-simulate-api-off': 'true' },
+    });
+    expect(healthRes.status).toBe(503);
+    expect(healthRes.headers.get('x-briefready-mode')).toBe('OFFLINE_RULE_MODE');
+    expect(healthRes.headers.get('x-api-offline')).toBe('true');
+    const healthBody = (await healthRes.json()) as {
+      status: string;
+      code: string;
+      mode: string;
+    };
+    expect(healthBody.code).toBe('API_OFFLINE');
+    expect(healthBody.mode).toBe('OFFLINE_RULE_MODE');
+
+    const rawRequest = 'Need a clean, modern site quickly ASAP.';
+    const extractRes = await fetch(`${baseUrl}/api/extract`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ rawRequest, preset: 'landing_page' }),
+    });
+    expect(extractRes.status).toBe(200);
+    expect(extractRes.headers.get('x-briefready-mode')).toBe('OFFLINE_RULE_MODE');
+    expect(extractRes.headers.get('x-api-offline')).toBe('true');
+    const currentPayload = (await extractRes.json()) as {
+      verification: { allValid: boolean };
+      modelUsage: { fallbackReason: string | null };
+    };
+    expect(currentPayload.verification.allValid).toBe(true);
+    expect(currentPayload.modelUsage.fallbackReason).toContain('API_OFFLINE');
+
+    const reingestRes = await fetch(`${baseUrl}/api/reingest`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        currentPayload,
+        currentSourceText: rawRequest,
+        replyText: 'Deadline is 2027-06-01.',
+        replyNumber: 1,
+        preset: 'landing_page',
+      }),
+    });
+    expect(reingestRes.status).toBe(200);
+    expect(reingestRes.headers.get('x-briefready-mode')).toBe('OFFLINE_RULE_MODE');
+
+    const analyzeRes = await fetch(`${baseUrl}/api/analyze`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ rawText: rawRequest, preset: 'landing_page' }),
+    });
+    expect(analyzeRes.status).toBe(200);
+    expect(analyzeRes.headers.get('x-briefready-mode')).toBe('OFFLINE_RULE_MODE');
+  });
 });

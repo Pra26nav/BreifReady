@@ -12,16 +12,42 @@ import {
 import cors from 'cors';
 import express, { type Request, type Response } from 'express';
 
+export function isApiOffline(req?: Request): boolean {
+  const envFlag = process.env.API_OFFLINE?.trim().toLowerCase();
+  if (envFlag === 'true' || envFlag === '1') {
+    return true;
+  }
+  const header = req?.headers['x-simulate-api-off'];
+  return header === 'true' || header === '1';
+}
+
 export function createApp() {
   const app = express();
 
   app.use(cors());
   app.use(express.json({ limit: '256kb' }));
 
-  app.get('/api/health', (_req: Request, res: Response) => {
+  app.get('/api/health', (req: Request, res: Response) => {
+    const offline = isApiOffline(req);
     const hasLiveLlmKey = Boolean(process.env.LLM_API_KEY?.trim());
+    if (offline) {
+      res.setHeader('X-BriefReady-Mode', 'OFFLINE_RULE_MODE');
+      res.setHeader('X-Api-Offline', 'true');
+      res.status(503).json({
+        status: 'API_OFFLINE',
+        code: 'API_OFFLINE',
+        mode: 'OFFLINE_RULE_MODE',
+        service: '@briefready/api',
+        engineVersion: ENGINE_VERSION,
+        extractionMode: 'deterministic_fallback',
+        fallbackAvailable: true,
+      });
+      return;
+    }
+    res.setHeader('X-BriefReady-Mode', 'LIVE_API');
     res.json({
       status: 'ok',
+      mode: 'LIVE_API',
       service: '@briefready/api',
       engineVersion: ENGINE_VERSION,
       extractionMode: hasLiveLlmKey ? 'llm_configured' : 'deterministic_fallback',
@@ -64,17 +90,28 @@ export function createApp() {
       return;
     }
 
+    const offline = isApiOffline(req);
+    const fallbackReason = offline
+      ? 'API_OFFLINE — automatically fell back to deterministic rule-based analyzer.'
+      : process.env.LLM_API_KEY?.trim()
+        ? 'Live LLM adapter is not wired yet; using deterministic fallback extractor.'
+        : 'No live LLM API key configured (LLM_API_KEY not set); using deterministic fallback extractor.';
+
+    res.setHeader(
+      'X-BriefReady-Mode',
+      offline ? 'OFFLINE_RULE_MODE' : 'LIVE_API',
+    );
+    if (offline) {
+      res.setHeader('X-Api-Offline', 'true');
+    }
+
     try {
       const payload = await extractBriefReview(
         {
           rawRequest: parsed.data.rawRequest,
           preset: parsed.data.preset,
         },
-        {
-          fallbackReason: process.env.LLM_API_KEY?.trim()
-            ? 'Live LLM adapter is not wired yet; using deterministic fallback extractor.'
-            : 'No live LLM API key configured (LLM_API_KEY not set); using deterministic fallback extractor.',
-        },
+        { fallbackReason },
       );
       if (payload.sanitization?.prompt_injection_neutralized) {
         console.warn(
@@ -118,8 +155,22 @@ export function createApp() {
       return;
     }
 
-    const result = mergeClientReply(parsed.data);
-    res.json(result);
+    const offline = isApiOffline(req);
+    res.setHeader(
+      'X-BriefReady-Mode',
+      offline ? 'OFFLINE_RULE_MODE' : 'LIVE_API',
+    );
+    if (offline) {
+      res.setHeader('X-Api-Offline', 'true');
+    }
+
+    try {
+      const result = mergeClientReply(parsed.data);
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Re-ingestion failed.';
+      res.status(500).json({ error: message });
+    }
   });
 
   app.post('/api/analyze', (req: Request, res: Response) => {
@@ -136,19 +187,33 @@ export function createApp() {
     }
 
     const { rawText, preset } = parsed.data;
-    const result = analyzeBrief(rawText, preset);
-    if (result.sanitization?.prompt_injection_neutralized) {
-      console.warn(
-        JSON.stringify({
-          event: PROMPT_INJECTION_NEUTRALIZED_FLAG,
-          route: '/api/analyze',
-          neutralizedCount: result.sanitization.neutralizedCount,
-          flags: result.sanitization.flags,
-        }),
-      );
-      res.setHeader('X-Prompt-Injection-Neutralized', 'true');
+    const offline = isApiOffline(req);
+    res.setHeader(
+      'X-BriefReady-Mode',
+      offline ? 'OFFLINE_RULE_MODE' : 'LIVE_API',
+    );
+    if (offline) {
+      res.setHeader('X-Api-Offline', 'true');
     }
-    res.json(result);
+
+    try {
+      const result = analyzeBrief(rawText, preset);
+      if (result.sanitization?.prompt_injection_neutralized) {
+        console.warn(
+          JSON.stringify({
+            event: PROMPT_INJECTION_NEUTRALIZED_FLAG,
+            route: '/api/analyze',
+            neutralizedCount: result.sanitization.neutralizedCount,
+            flags: result.sanitization.flags,
+          }),
+        );
+        res.setHeader('X-Prompt-Injection-Neutralized', 'true');
+      }
+      res.json(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Analysis failed.';
+      res.status(500).json({ error: message });
+    }
   });
 
   app.use((_req: Request, res: Response) => {
