@@ -8,14 +8,19 @@ import {
   X,
 } from 'lucide-react';
 import {
+  INDUSTRY_PRESET_LIST,
   computeBriefReadiness,
   type AmbiguityRiskCategory,
+  type IndustryPreset,
   type ReviewPayload,
 } from '@briefready/analyzer';
 
 interface ReadinessMeterCardProps {
   payload: ReviewPayload;
   previousScore: number | null;
+  rawText?: string;
+  industryPreset?: IndustryPreset | null;
+  onChangeIndustryPreset?: (next: IndustryPreset | null) => void;
 }
 
 const RISK_CATEGORY_META: Record<
@@ -39,15 +44,23 @@ const RISK_CATEGORY_META: Record<
 export function ReadinessMeterCard({
   payload,
   previousScore,
+  rawText,
+  industryPreset = null,
+  onChangeIndustryPreset,
 }: ReadinessMeterCardProps) {
   const [showMath, setShowMath] = useState(false);
 
   const report = useMemo(
-    () => computeBriefReadiness(payload, { previousScore }),
-    [payload, previousScore],
+    () =>
+      computeBriefReadiness(payload, {
+        previousScore,
+        industryPreset,
+        rawText,
+      }),
+    [payload, previousScore, industryPreset, rawText],
   );
 
-  const { score, delta, band, breakdown, costOfAmbiguity } = report;
+  const { score, delta, band, breakdown, costOfAmbiguity, industryChecklist } = report;
 
   const barClass =
     band === 'ready'
@@ -156,21 +169,60 @@ export function ReadinessMeterCard({
         </div>
       </div>
 
-      {/* Category Chips */}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {(['scope_creep', 'unpaid_revision', 'timeline_slip'] as const).map(
-          (cat) => {
-            const meta = RISK_CATEGORY_META[cat];
-            const bucket = costOfAmbiguity.byCategory[cat];
-            return (
+      {/* Category Chips + Industry Preset Selector */}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(['scope_creep', 'unpaid_revision', 'timeline_slip'] as const).map(
+            (cat) => {
+              const meta = RISK_CATEGORY_META[cat];
+              const bucket = costOfAmbiguity.byCategory[cat];
+              return (
+                <span
+                  key={cat}
+                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium ${meta.className}`}
+                >
+                  {meta.label}: {bucket.count} ({bucket.minHours}–{bucket.maxHours}h)
+                </span>
+              );
+            },
+          )}
+        </div>
+
+        {onChangeIndustryPreset && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <label
+              htmlFor="industry-preset-select"
+              className="font-semibold text-ink-subtle"
+            >
+              Industry:
+            </label>
+            <select
+              id="industry-preset-select"
+              data-testid="industry-preset-select"
+              value={industryPreset ?? ''}
+              onChange={(e) =>
+                onChangeIndustryPreset(
+                  e.target.value ? (e.target.value as IndustryPreset) : null,
+                )
+              }
+              className="rounded border border-border-strong bg-surface px-2 py-0.5 font-mono text-[11px] text-ink focus:border-brand focus:outline-none"
+            >
+              <option value="">Default (none)</option>
+              {INDUSTRY_PRESET_LIST.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.shortLabel} ({preset.id})
+                </option>
+              ))}
+            </select>
+            {industryChecklist && (
               <span
-                key={cat}
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-medium ${meta.className}`}
+                data-testid="industry-checklist-count"
+                className="rounded bg-well px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-ink"
               >
-                {meta.label}: {bucket.count} ({bucket.minHours}–{bucket.maxHours}h)
+                {industryChecklist.resolvedCount}/{industryChecklist.totalCount} req
               </span>
-            );
-          },
+            )}
+          </div>
         )}
       </div>
 

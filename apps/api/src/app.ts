@@ -2,6 +2,7 @@ import {
   AnalyzeRequestSchema,
   ENGINE_VERSION,
   ExtractRequestSchema,
+  INDUSTRY_PRESET_LIST,
   PROMPT_INJECTION_NEUTRALIZED_FLAG,
   ROLE_PRESET_LIST,
   ReingestRequestSchema,
@@ -67,6 +68,24 @@ export function createApp() {
           required: d.required,
         })),
         sampleInput: preset.sampleInput,
+      })),
+    });
+  });
+
+  app.get('/api/industry-presets', (_req: Request, res: Response) => {
+    res.json({
+      industryPresets: INDUSTRY_PRESET_LIST.map((preset) => ({
+        id: preset.id,
+        name: preset.name,
+        shortLabel: preset.shortLabel,
+        description: preset.description,
+        multiplier: preset.multiplier,
+        requiredDecisions: preset.requiredDecisions.map((d) => ({
+          key: d.key,
+          label: d.label,
+          priority: d.priority,
+          questionIfMissing: d.questionIfMissing,
+        })),
       })),
     });
   });

@@ -17,12 +17,17 @@ import {
 import {
   ROLE_PRESETS,
   ROLE_PRESET_LIST,
+  applyIndustryPresetToQuestions,
   computeBriefReadiness,
+  runDeterministicAdversarialCritic,
+  type AdversarialCheckReport,
+  type AdversarialFinding,
   type AuditEntry,
   type BriefDeliverableItem,
   type BriefRevisionSnapshot,
   type BriefScopeItem,
   type ExtractedItem,
+  type IndustryPreset,
   type PrioritizedQuestion,
   type ReviewPayload,
   type RolePreset,
@@ -68,6 +73,7 @@ import { EditableQuestionsPanel } from './components/EditableQuestionsPanel';
 import { ReadinessMeterCard } from './components/ReadinessMeterCard';
 import { AuditLogPanel } from './components/AuditLogPanel';
 import { BriefDiffPanel } from './components/BriefDiffPanel';
+import { DisagreementsPanel } from './components/DisagreementsPanel';
 import { ClientReplyDrawer } from './components/ClientReplyDrawer';
 import {
   loadWorkspaceStore,
@@ -181,6 +187,9 @@ export default function App() {
       loadDefaultPreset() ??
       activeOrg.defaultPreset ??
       initialSample.defaultPreset,
+  );
+  const [industryPreset, setIndustryPreset] = useState<IndustryPreset | null>(
+    null,
   );
   const [activeSampleId, setActiveSampleId] = useState<SampleRequest['id'] | null>(
     activeBrief?.sampleId ?? initialSample.id,
@@ -1589,6 +1598,24 @@ export default function App() {
               <ReadinessMeterCard
                 payload={payload}
                 previousScore={previousReadinessScore}
+                rawText={analyzedText}
+                industryPreset={industryPreset}
+                onChangeIndustryPreset={(next) => {
+                  setIndustryPreset(next);
+                  if (next && payload) {
+                    setEditedQuestions(
+                      applyIndustryPresetToQuestions(
+                        payload.prioritizedQuestions,
+                        analyzedText,
+                        next,
+                      ),
+                    );
+                  } else if (payload) {
+                    setEditedQuestions(
+                      payload.prioritizedQuestions.map((q) => ({ ...q })),
+                    );
+                  }
+                }}
               />
             )}
 
@@ -1686,23 +1713,72 @@ export default function App() {
                     aria-labelledby="tab-findings"
                     hidden={rightTab !== 'findings'}
                   >
-                    {rightTab === 'findings' && (
-                      <ReviewFindingsPanel
-                        rawText={analyzedText}
-                        confirmedItems={payload.confirmedItems}
-                        unclearItems={payload.unclearItems}
-                        missingItems={payload.missingItems}
-                        vagueFlags={mergedVagueFlags}
-                        rejectedClaims={payload.rejectedClaims}
-                        hallucinationsCaught={payload.hallucinationsCaught}
-                        selectedKey={selection?.key ?? null}
-                        statusFilter={findingsFilter}
-                        onStatusFilterChange={setFindingsFilter}
-                        onSelectItem={handleSelectItem}
-                        onSelectFlag={handleSelectFlag}
-                        onAskClient={() => setRightTab('questions')}
-                      />
-                    )}
+                    {rightTab === 'findings' && (() => {
+                      const criticFindings = runDeterministicAdversarialCritic({
+                        rawRequest: analyzedText,
+                        payload,
+                        industryPreset,
+                      });
+                      const criticReport: AdversarialCheckReport = {
+                        mode: 'deterministic_rule_fallback',
+                        provider: 'briefready-critic-local',
+                        passedWithoutDisagreements: criticFindings.length === 0,
+                        disagreementCount: criticFindings.filter(
+                          (f) => f.kind === 'pass1_disagreement',
+                        ).length,
+                        missedConstraintCount: criticFindings.filter(
+                          (f) => f.kind === 'missed_constraint',
+                        ).length,
+                        hiddenAssumptionCount: criticFindings.filter(
+                          (f) => f.kind === 'hidden_assumption',
+                        ).length,
+                        findings: criticFindings,
+                      };
+                      const handleHighlightFinding = (
+                        finding: AdversarialFinding,
+                      ) => {
+                        if (
+                          finding.startOffset === null ||
+                          finding.endOffset === null
+                        ) {
+                          return;
+                        }
+                        selectionNonceRef.current += 1;
+                        setLeftView('highlights');
+                        setSelection({
+                          kind: 'extracted_item',
+                          key: finding.relatedItemId ?? finding.id,
+                          startOffset: finding.startOffset,
+                          endOffset: finding.endOffset,
+                          status: 'Unclear',
+                          label: finding.title,
+                          nonce: selectionNonceRef.current,
+                        });
+                      };
+                      return (
+                        <div className="space-y-4">
+                          <ReviewFindingsPanel
+                            rawText={analyzedText}
+                            confirmedItems={payload.confirmedItems}
+                            unclearItems={payload.unclearItems}
+                            missingItems={payload.missingItems}
+                            vagueFlags={mergedVagueFlags}
+                            rejectedClaims={payload.rejectedClaims}
+                            hallucinationsCaught={payload.hallucinationsCaught}
+                            selectedKey={selection?.key ?? null}
+                            statusFilter={findingsFilter}
+                            onStatusFilterChange={setFindingsFilter}
+                            onSelectItem={handleSelectItem}
+                            onSelectFlag={handleSelectFlag}
+                            onAskClient={() => setRightTab('questions')}
+                          />
+                          <DisagreementsPanel
+                            report={criticReport}
+                            onHighlightEvidence={handleHighlightFinding}
+                          />
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   <div

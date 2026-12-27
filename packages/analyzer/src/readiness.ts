@@ -1,4 +1,10 @@
 import {
+  INDUSTRY_PRESETS,
+  evaluateIndustryChecklist,
+  type IndustryChecklistEvaluation,
+  type IndustryPreset,
+} from './industryPresets.js';
+import {
   MISSING_DECISION_KEYS,
   type RejectedClaim,
   type ReviewPayload,
@@ -67,6 +73,8 @@ export interface BriefReadinessReport {
   previousScore: number | null;
   delta: number | null;
   band: ReadinessBand;
+  industryPreset: IndustryPreset | null;
+  industryChecklist: IndustryChecklistEvaluation | null;
   breakdown: BriefReadinessBreakdown;
   costOfAmbiguity: CostOfAmbiguityReport;
 }
@@ -146,8 +154,11 @@ export function calculateCostOfAmbiguity(
     ReviewPayload,
     'preset' | 'unclearItems' | 'missingItems' | 'vagueFlags'
   > & { rejectedClaims?: readonly RejectedClaim[] },
+  options: { industryPreset?: IndustryPreset | null } = {},
 ): CostOfAmbiguityReport {
-  const multiplier = PRESET_MULTIPLIERS[payload.preset];
+  const multiplier = options.industryPreset
+    ? INDUSTRY_PRESETS[options.industryPreset].multiplier
+    : PRESET_MULTIPLIERS[payload.preset];
   const lineItems: AmbiguityLineItem[] = [];
 
   for (const item of payload.missingItems) {
@@ -265,7 +276,11 @@ export function computeBriefReadiness(
     rejectedClaims?: readonly RejectedClaim[];
     hallucinationsCaught?: number;
   },
-  options: { previousScore?: number | null } = {},
+  options: {
+    previousScore?: number | null;
+    industryPreset?: IndustryPreset | null;
+    rawText?: string;
+  } = {},
 ): BriefReadinessReport {
   const confirmedCount = payload.confirmedItems.length;
   const unclearCount = payload.unclearItems.length;
@@ -285,11 +300,23 @@ export function computeBriefReadiness(
     40 * (0.5 * verifiedRatio + 0.5 * groundedShare),
   );
 
-  const totalDecisionsCount = MISSING_DECISION_KEYS.length;
-  const resolvedDecisionsCount = Math.max(
+  const industryPreset = options.industryPreset ?? null;
+  const industryChecklist =
+    industryPreset && options.rawText !== undefined
+      ? evaluateIndustryChecklist(options.rawText, industryPreset)
+      : null;
+
+  const baseTotalDecisions = MISSING_DECISION_KEYS.length;
+  const baseResolvedDecisions = Math.max(
     0,
-    totalDecisionsCount - payload.missingDecisions.length,
+    baseTotalDecisions - payload.missingDecisions.length,
   );
+  const totalDecisionsCount = industryChecklist
+    ? baseTotalDecisions + industryChecklist.totalCount
+    : baseTotalDecisions;
+  const resolvedDecisionsCount = industryChecklist
+    ? baseResolvedDecisions + industryChecklist.resolvedCount
+    : baseResolvedDecisions;
   const canonicalDecisionsScore = Math.round(
     (resolvedDecisionsCount / totalDecisionsCount) * 40,
   );
@@ -317,6 +344,8 @@ export function computeBriefReadiness(
     previousScore,
     delta,
     band,
+    industryPreset,
+    industryChecklist,
     breakdown: {
       verifiedCoverageScore,
       verifiedCoverageMax: 40,
@@ -337,6 +366,6 @@ export function computeBriefReadiness(
       formula:
         'verifiedCoverage(0-40) + canonicalDecisions(0-40) + hygiene(max(0, 20 - 4*unclear - 5*missing - 6*quarantined))',
     },
-    costOfAmbiguity: calculateCostOfAmbiguity(payload),
+    costOfAmbiguity: calculateCostOfAmbiguity(payload, { industryPreset }),
   };
 }

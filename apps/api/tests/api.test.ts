@@ -45,6 +45,22 @@ describe('BriefReady API', () => {
     ]);
   });
 
+  it('returns the three industry presets on /api/industry-presets', async () => {
+    const res = await fetch(`${baseUrl}/api/industry-presets`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      industryPresets: Array<{ id: string; requiredDecisions: unknown[] }>;
+    };
+    expect(body.industryPresets.map((p) => p.id)).toEqual([
+      'web_dev',
+      'mobile_app',
+      'data_pipeline',
+    ]);
+    for (const preset of body.industryPresets) {
+      expect(preset.requiredDecisions.length).toBeGreaterThanOrEqual(5);
+    }
+  });
+
   it('rejects empty rawRequest on /api/extract with 400', async () => {
     const res = await fetch(`${baseUrl}/api/extract`, {
       method: 'POST',

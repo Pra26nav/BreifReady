@@ -139,6 +139,34 @@ export {
 } from './diff.js';
 
 export {
+  INDUSTRY_PRESET_IDS,
+  INDUSTRY_PRESETS,
+  INDUSTRY_PRESET_LIST,
+  IndustryPresetSchema,
+  evaluateIndustryChecklist,
+  applyIndustryPresetToQuestions,
+  type IndustryPreset,
+  type IndustryDecisionSpec,
+  type IndustryPresetConfig,
+  type IndustryChecklistItem,
+  type IndustryChecklistEvaluation,
+} from './industryPresets.js';
+
+export {
+  DisagreementKindSchema,
+  DisagreementSeveritySchema,
+  AdversarialFindingSchema,
+  AdversarialCheckReportSchema,
+  runDeterministicAdversarialCritic,
+  runAdversarialSelfCheck,
+  type DisagreementKind,
+  type DisagreementSeverity,
+  type AdversarialFinding,
+  type AdversarialCheckReport,
+  type AdversarialCriticProvider,
+} from './adversarialCheck.js';
+
+export {
   AuditSourceSchema,
   AuditEntrySchema,
   ReingestRequestSchema,
