@@ -131,6 +131,14 @@ export {
 } from './readiness.js';
 
 export {
+  diffBriefRevisions,
+  type BriefRevisionSnapshot,
+  type StatusFlipDiff,
+  type SilentScopeDriftDiff,
+  type BriefDiffReport,
+} from './diff.js';
+
+export {
   AuditSourceSchema,
   AuditEntrySchema,
   ReingestRequestSchema,

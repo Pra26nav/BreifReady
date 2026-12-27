@@ -20,6 +20,7 @@ import {
   computeBriefReadiness,
   type AuditEntry,
   type BriefDeliverableItem,
+  type BriefRevisionSnapshot,
   type BriefScopeItem,
   type ExtractedItem,
   type PrioritizedQuestion,
@@ -66,6 +67,7 @@ import { EditableBriefPanel } from './components/EditableBriefPanel';
 import { EditableQuestionsPanel } from './components/EditableQuestionsPanel';
 import { ReadinessMeterCard } from './components/ReadinessMeterCard';
 import { AuditLogPanel } from './components/AuditLogPanel';
+import { BriefDiffPanel } from './components/BriefDiffPanel';
 import { ClientReplyDrawer } from './components/ClientReplyDrawer';
 import {
   loadWorkspaceStore,
@@ -92,9 +94,9 @@ import { ShareExportMenu } from './components/ShareExportMenu';
 import { Toast, type ToastMessage } from './components/Toast';
 
 type LeftView = 'edit' | 'highlights';
-type RightTab = 'findings' | 'brief' | 'questions' | 'audit';
+type RightTab = 'findings' | 'brief' | 'questions' | 'diff' | 'audit';
 
-const TAB_ORDER: RightTab[] = ['findings', 'brief', 'questions', 'audit'];
+const TAB_ORDER: RightTab[] = ['findings', 'brief', 'questions', 'diff', 'audit'];
 
 interface ManualEditsTracker {
   title: boolean;
@@ -193,6 +195,7 @@ export default function App() {
   const [previousReadinessScore, setPreviousReadinessScore] = useState<
     number | null
   >(null);
+  const [revisions, setRevisions] = useState<BriefRevisionSnapshot[]>([]);
   const [replyCount, setReplyCount] = useState<number>(0);
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
   const [isReplyDrawerOpen, setIsReplyDrawerOpen] = useState<boolean>(false);
@@ -323,12 +326,44 @@ export default function App() {
           response.payload,
           preserveEdits,
         );
-        setPreviousReadinessScore(
+        const prevScore =
           preserveRevision && payload
             ? computeBriefReadiness(payload).score
-            : null,
-        );
+            : null;
+        const nextScore = computeBriefReadiness(response.payload, {
+          previousScore: prevScore,
+        }).score;
+        setPreviousReadinessScore(prevScore);
         setPayload(response.payload);
+        const snapLabel =
+          opts?.auditLabel ??
+          (opts?.auditSource === 'preset_change'
+            ? `Preset → ${ROLE_PRESETS[targetPreset].id}`
+            : 'Initial extract');
+        if (!preserveRevision) {
+          setRevisions([
+            {
+              version: 'v1',
+              label: snapLabel,
+              timestamp: new Date().toISOString(),
+              sourceText: text,
+              readinessScore: nextScore,
+              payload: response.payload,
+            },
+          ]);
+        } else {
+          setRevisions((prev) => [
+            ...prev,
+            {
+              version: `v${prev.length + 1}`,
+              label: snapLabel,
+              timestamp: new Date().toISOString(),
+              sourceText: text,
+              readinessScore: nextScore,
+              payload: response.payload,
+            },
+          ]);
+        }
         setAnalyzedText(text);
         setTransport(response.transport);
         setExecutionMode(response.mode);
@@ -415,9 +450,9 @@ export default function App() {
         };
 
         if (source === 'initial_extract' && !preserveEdits) {
-          setAuditLog([entry]);
+          setAuditLog([Object.freeze(entry)]);
         } else {
-          setAuditLog((prev) => [...prev, entry]);
+          setAuditLog((prev) => [...prev, Object.freeze(entry)]);
         }
 
         if (opts?.toastOnDone) {
@@ -541,8 +576,23 @@ export default function App() {
         true,
       );
 
-      setPreviousReadinessScore(computeBriefReadiness(payload).score);
+      const beforeReadiness = computeBriefReadiness(payload).score;
+      const afterReadiness = computeBriefReadiness(response.result.payload, {
+        previousScore: beforeReadiness,
+      });
+      setPreviousReadinessScore(beforeReadiness);
       setPayload(response.result.payload);
+      setRevisions((prev) => [
+        ...prev,
+        {
+          version: `v${prev.length + 1}`,
+          label: `Client Reply #${nextReplyNum}`,
+          timestamp: new Date().toISOString(),
+          sourceText: response.result.combinedSourceText,
+          readinessScore: afterReadiness.score,
+          payload: response.result.payload,
+        },
+      ]);
       setAnalyzedText(response.result.combinedSourceText);
       setRawRequest(response.result.combinedSourceText);
       setReplyCount(nextReplyNum);
@@ -574,18 +624,19 @@ export default function App() {
         }));
       }
 
-      const auditWithPreserved: AuditEntry = {
+      const auditWithPreserved: AuditEntry = Object.freeze({
         ...response.result.auditEntry,
         preservedManualEditsCount: preservedCount,
         details: [
           ...response.result.auditEntry.details,
+          `Readiness updated: ${beforeReadiness} → ${afterReadiness.score} (${(afterReadiness.delta ?? 0) >= 0 ? `+${afterReadiness.delta ?? 0}` : afterReadiness.delta}).`,
           ...(preservedCount > 0
             ? [
                 `Preserved ${preservedCount} manually edited section(s) untouched.`,
               ]
             : []),
         ],
-      };
+      });
       setAuditLog((prev) => [...prev, auditWithPreserved]);
 
       const firstResolved = response.result.resolvedItems[0];
@@ -1570,6 +1621,12 @@ export default function App() {
                     badgeTone: 'peach' as const,
                   },
                   {
+                    id: 'diff',
+                    label: 'Brief Diff',
+                    count: revisions.length > 1 ? revisions.length : null,
+                    badgeTone: 'neutral' as const,
+                  },
+                  {
                     id: 'audit',
                     label: 'Audit',
                     count: auditLog.length,
@@ -1716,6 +1773,20 @@ export default function App() {
                             void handleCopyPlainText();
                           })
                         }
+                      />
+                    )}
+                  </div>
+
+                  <div
+                    role="tabpanel"
+                    id="panel-diff"
+                    aria-labelledby="tab-diff"
+                    hidden={rightTab !== 'diff'}
+                  >
+                    {rightTab === 'diff' && (
+                      <BriefDiffPanel
+                        revisions={revisions}
+                        onOpenReplyDrawer={() => setIsReplyDrawerOpen(true)}
                       />
                     )}
                   </div>

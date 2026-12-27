@@ -10,6 +10,14 @@ interface ClientReplyDrawerProps {
   onSubmit: (replyText: string) => void;
 }
 
+export const MESSY_BRIEF_SAMPLE_REPLY = `Thanks for flagging the gaps on "Build a modern website quickly, ASAP, budget TBD"!
+Hard deadline: 2027-05-15 for public launch.
+Fixed budget: $12,000 cap for v1.
+Pages in scope: Homepage, Pricing page, and Contact page.
+Features: Waitlist form, analytics tracking, and mobile responsive layout.
+Content owner: Sam Rivera will provide final copy, brand assets, and logo by 2027-04-20.
+Definition of done: All unit tests passing, WCAG AA audit complete, staging sign-off, and handoff docs delivered.`;
+
 const SAMPLE_REPLY = `Thanks for the questions!
 Hard deadline: 2027-04-18 for production launch.
 Pages in scope: Login page, Deals dashboard page, Statements page, and Settings page.
@@ -96,21 +104,33 @@ export function ClientReplyDrawer({
         </div>
 
         <div className="flex flex-1 flex-col gap-3 overflow-auto p-5">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <label
               htmlFor="client-reply-textarea"
               className="text-xs font-semibold uppercase tracking-wider text-ink-subtle"
             >
               Client email / message
             </label>
-            <button
-              type="button"
-              onClick={() => setReplyText(SAMPLE_REPLY)}
-              className="inline-flex items-center gap-1 rounded-md border border-border-stone bg-paper px-2 py-1 text-[11px] font-medium text-ink hover:border-ink"
-            >
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
-              Insert sample reply
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                data-testid="insert-messy-brief-reply"
+                onClick={() => setReplyText(MESSY_BRIEF_SAMPLE_REPLY)}
+                className="inline-flex items-center gap-1 rounded-md border border-brand/40 bg-brand-soft px-2 py-1 text-[11px] font-semibold text-brand hover:border-brand"
+                title='One-click reply for "Build a modern website quickly, ASAP, budget TBD"'
+              >
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                Messy brief reply
+              </button>
+              <button
+                type="button"
+                onClick={() => setReplyText(SAMPLE_REPLY)}
+                className="inline-flex items-center gap-1 rounded-md border border-border-stone bg-paper px-2 py-1 text-[11px] font-medium text-ink hover:border-ink"
+              >
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+                Insert sample reply
+              </button>
+            </div>
           </div>
 
           <textarea
