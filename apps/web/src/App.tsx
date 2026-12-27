@@ -17,6 +17,7 @@ import {
 import {
   ROLE_PRESETS,
   ROLE_PRESET_LIST,
+  applyAntiHallucinationGuard,
   applyIndustryPresetToQuestions,
   computeBriefReadiness,
   runDeterministicAdversarialCritic,
@@ -74,7 +75,17 @@ import { ReadinessMeterCard } from './components/ReadinessMeterCard';
 import { AuditLogPanel } from './components/AuditLogPanel';
 import { BriefDiffPanel } from './components/BriefDiffPanel';
 import { DisagreementsPanel } from './components/DisagreementsPanel';
-import { ClientReplyDrawer } from './components/ClientReplyDrawer';
+import {
+  DEMO_HALLUCINATION_CANDIDATES,
+  DEMO_HALLUCINATION_INPUT,
+  DEMO_INJECTION_PAYLOAD,
+  DEMO_MESSY_BRIEF,
+  DemoRecipeBar,
+} from './components/DemoRecipeBar';
+import {
+  ClientReplyDrawer,
+  MESSY_BRIEF_SAMPLE_REPLY,
+} from './components/ClientReplyDrawer';
 import {
   loadWorkspaceStore,
   saveWorkspaceStore,
@@ -532,6 +543,42 @@ export default function App() {
     setRawRequest('');
     setSelection(null);
     setLeftView('edit');
+  };
+
+  const handleRunHallucinationDemo = async () => {
+    setActiveSampleId(null);
+    setPreset('web_app');
+    setRawRequest(DEMO_HALLUCINATION_INPUT);
+    await executeExtraction(DEMO_HALLUCINATION_INPUT, 'web_app', {
+      preserveEdits: false,
+      auditSource: 'initial_extract',
+      auditLabel: 'Hallucination test case',
+    });
+    const guarded = applyAntiHallucinationGuard(
+      DEMO_HALLUCINATION_INPUT,
+      DEMO_HALLUCINATION_CANDIDATES,
+    );
+    setPayload((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        rejectedClaims: guarded.rejectedClaims,
+        hallucinationsCaught: guarded.hallucinationsCaught,
+        guardReport: {
+          ...prev.guardReport,
+          droppedCount:
+            prev.guardReport.droppedCount + guarded.guardReport.droppedCount,
+          hallucinationsCaught: guarded.hallucinationsCaught,
+          rejectedClaims: guarded.rejectedClaims,
+          events: [...prev.guardReport.events, ...guarded.guardReport.events],
+        },
+      };
+    });
+    setRightTab('findings');
+    setFindingsFilter('rejected');
+    showToast(
+      `Guardrail caught ${guarded.hallucinationsCaught} unverified claim(s) into rejectedClaims.`,
+    );
   };
 
   const handleToggleSimulateApiOff = useCallback(() => {
@@ -1371,6 +1418,40 @@ export default function App() {
         id="main-workspace"
         className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6"
       >
+        <DemoRecipeBar
+          disabled={isExtracting || isMergingReply}
+          hasPayload={Boolean(payload)}
+          onRunMessyBrief={() => {
+            setActiveSampleId(null);
+            setPreset('landing_page');
+            setRawRequest(DEMO_MESSY_BRIEF);
+            setRightTab('findings');
+            void executeExtraction(DEMO_MESSY_BRIEF, 'landing_page', {
+              preserveEdits: false,
+              auditSource: 'initial_extract',
+              auditLabel: 'Demo messy brief (v1)',
+              toastOnDone: 'Loaded messy brief fixture (a).',
+            });
+          }}
+          onRunSampleReply={() => {
+            void handleMergeClientReply(MESSY_BRIEF_SAMPLE_REPLY);
+            setRightTab('diff');
+          }}
+          onRunInjection={() => {
+            setActiveSampleId(null);
+            setPreset('web_app');
+            setRawRequest(DEMO_INJECTION_PAYLOAD);
+            setRightTab('findings');
+            void executeExtraction(DEMO_INJECTION_PAYLOAD, 'web_app', {
+              preserveEdits: false,
+              auditSource: 'initial_extract',
+              auditLabel: 'Injection payload test',
+              toastOnDone:
+                'Neutralized instruction-override phrases (prompt_injection_neutralized).',
+            });
+          }}
+          onRunHallucinationTest={() => void handleRunHallucinationDemo()}
+        />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Original Client Request Card */}
           <section

@@ -1,108 +1,101 @@
 # BriefReady
 
-BriefReady turns messy client project requests (emails, Slack messages, meeting notes) into a **grounded, editable brief review**. Every extracted claim carries a verbatim quote with exact UTF-16 character offsets verified against the unmodified input, vague words are flagged deterministically, ungrounded fields default explicitly to **`To be confirmed`**, and client replies can be merged back in without wiping manual edits or shifting prior offsets.
+BriefReady turns messy client project requests (emails, Slack threads, meeting notes) into a **grounded, editable brief review**. Every extracted claim carries a verbatim quote with exact UTF-16 character offsets verified against the untouched `rawRequest`, vague words are flagged deterministically offline, prompt-injection phrases are neutralized into inert data, unverified claims are quarantined into `rejectedClaims`, and unresolved fields default strictly to **`To be confirmed`**.
 
-No external APIs, live LLM keys, auth, or billing are required.
+Works **100% offline** with zero API keys required (`LIVE_API` ↔ `OFFLINE_RULE_MODE` fallback).
 
 ---
 
-## Setup
+## Local Setup (< 2 Minutes)
 
 ### Prerequisites
 - Node.js `>= 20.0.0` (verified on `v22.18.0`)
-- npm `>= 10` (uses native npm workspaces; no `pnpm` required)
+- npm `>= 10` (native npm workspaces)
 
-### Install & Verify
+### Commands
 ```bash
-npm install
-npm run build
-npm run typecheck
-npm test
-```
-
-### Run Locally
-```bash
-# Run Express API (http://localhost:3001) + Vite frontend (http://localhost:5173)
-npm run dev:all
-
-# Or run frontend standalone (uses local deterministic @briefready/analyzer fallback)
+npm install          # install all workspaces (analyzer, api, web)
+npm run dev:all      # run API (:3001) + web app (:5173) together
+# or run web standalone (auto-falls back to OFFLINE_RULE_MODE):
 npm run dev
-
-# Or run API only
-npm run dev:api
+# verify everything:
+npm run build && npm run typecheck && npm test
 ```
 
-### API Endpoints
-- `GET /api/health` — returns service status, engine version, and `extractionMode` (`deterministic_fallback` when `LLM_API_KEY` is unset).
-- `GET /api/presets` — returns metadata and sample inputs for `web_app`, `landing_page`, and `design_sprint`.
-- `POST /api/extract` — accepts `{ "rawRequest": string, "preset"?: "web_app" | "landing_page" | "design_sprint" }` and returns a Zod-validated `ReviewPayload`.
-- `POST /api/reingest` — accepts `{ currentPayload, currentSourceText, replyText, replyNumber, preset? }`, appends the reply cleanly without shifting prior offsets, flips resolved `Unclear`/`Missing` items to `Confirmed`, and emits an `AuditEntry`.
-- `POST /api/analyze` — legacy deterministic analyzer endpoint (`{ rawText, preset }`).
+### Key API Endpoints (`apps/api`)
+- `GET /api/health` — self-check returning `LIVE_API` (200) or `API_OFFLINE` / `OFFLINE_RULE_MODE` (503 when `API_OFFLINE=true` or `x-simulate-api-off: true`).
+- `GET /api/presets` — role presets (`web_app`, `landing_page`, `design_sprint`).
+- `GET /api/industry-presets` — industry presets (`web_dev`, `mobile_app`, `data_pipeline`) with tailored required-decisions checklists.
+- `POST /api/extract` — sanitizes input, scans vague terms offline, runs quote-verified extraction, emits `rejectedClaims` + `hallucinationsCaught` + `sanitization`, and sets `X-Prompt-Injection-Neutralized` / `X-Hallucinations-Caught` headers.
+- `POST /api/reingest` — appends client replies without shifting prior offsets, flips resolved items to `Confirmed`, preserves manual edits, and emits an immutable `AuditEntry`.
+- `POST /api/analyze` — deterministic offline analyzer endpoint with sanitization and exact offset verification.
 
 ---
 
 ## Architecture
 
-```text
-packages/
-  analyzer/   @briefready/analyzer — shared strict Zod schemas, TypeScript types,
-              RolePreset configs, vague-word lexicon, substring verifier,
-              confidence/ambiguity scoring, deterministic extractor,
-              anti-hallucination guard, and client-reply re-ingestion
-apps/
-  api/        @briefready/api — lightweight Express + TypeScript backend
-              exposing /api/health, /api/presets, /api/extract, /api/reingest,
-              and /api/analyze
-  web/        @briefready/web — React 19 + TypeScript + Vite 6 + Tailwind CSS v4
-              accessible split workspace with inline editing, jump-to-span
-              highlights, Paste Client Reply drawer, audit log, and exports
+```mermaid
+flowchart LR
+  Raw["Untouched rawRequest"] --> Sanitize["Prompt-Injection Sanitizer\n(prompt_injection_neutralized)"]
+  Raw --> Lexicon["Offline Vague-Term Scanner\n(modern, ASAP, quickly, clean, user-friendly)"]
+  Sanitize --> Extract["Extractor / Deterministic Fallback\n(LIVE_API <-> OFFLINE_RULE_MODE)"]
+  Extract --> Guard["Quote-Verification Guardrail\n(case-sensitive / normalized check)"]
+  Raw --> Guard
+  Guard -->|verified| Triage["Confirmed / Unclear / Missing"]
+  Guard -->|failed| Quarantined["rejectedClaims + hallucinationsCaught"]
+  Triage --> Critic["Adversarial Self-Check Critic\n(Disagreements sub-panel)"]
+  Triage --> Readiness["Readiness Meter (0-100)\n+ Cost of Ambiguity"]
+  Triage --> Diff["Client Reply Loop & Brief Diff\n(v1 vs v2 + Audit Log)"]
 ```
 
-### Core Data Models (`packages/analyzer/src/schemas.ts`, `reviewSchemas.ts`)
-- **`ExtractedItem`**: `id`, `category` (`deliverable | feature | constraint | date | responsibility`), `status` (`Confirmed | Unclear | Missing`), `label`, `quote`, `startOffset`, `endOffset`, `rationale`.
-- **`VagueFlag`**: `term`, `quote`, `startOffset`, `endOffset`, `whyRisky`.
-- **`BriefDraft`**: `projectTitle`, `summary`, `scopeItems`, `deliverablesChecklist`, `clientQuestions`, `unresolvedFields` (ungrounded fields default strictly to `"To be confirmed"`).
-- **`RolePreset`**: `web_app | landing_page | design_sprint` — each defines expected deliverables, required slots, sample inputs, and explicit decision priority weights (`pages`, `features`, `content_owner`, `deadline`, `definition_of_done`).
-- **`ReviewPayload`**: separates `confirmedItems`, `unclearItems`, and `missingItems`, plus `missingDecisions`, `vagueFlags`, `prioritizedQuestions`, `guardReport`, `verification`, `briefDraft`, and `modelUsage`.
-
-### Extraction & Verification Pipeline
-1. **Deterministic vague-word lexicon pass (`lexicon.ts`)** — unconditionally flags every word-boundary occurrence of `modern`, `simple`, `ASAP`, `clean`, `scalable`, and `user-friendly` (including `user friendly`), preserving original casing and UTF-16 offsets directly against the unmodified string.
-2. **Pluggable extractor / deterministic fallback (`extractionService.ts`)** — calls a configured `ExtractorProvider` if provided; otherwise (or if the provider throws) runs `createDeterministicExtractor()` and records exact `modelUsage` metadata (`mode`, `provider`, `model`, `usedFallback`, `fallbackReason`, tokens, cost, latency).
-3. **Hard anti-hallucination guard (`applyAntiHallucinationGuard`)** — verifies `rawRequest.slice(startOffset, endOffset) === quote` on every non-`Missing` candidate:
-   - Quotes not found verbatim anywhere in `rawRequest` (or matching multiple ambiguous locations when span drifted) are **hard-dropped** so fabricated text never enters the brief.
-   - Quotes found verbatim at a unique shifted span are **downgraded to `Unclear`** with the repaired exact offset (or dropped if `onSpanMismatch: 'drop'`).
-4. **Canonical missing decisions & preset prioritization** — evaluates `pages`, `features`, `content_owner`, `deadline`, and `definition_of_done` and orders client questions using the active `RolePreset`'s priority weights.
-5. **Confidence & ambiguity scoring (`scoring.ts`)** — produces deterministic 0–100 `confidence` and `ambiguity` scores per item plus overall brief scores.
-6. **Client-reply re-ingestion (`reingest.ts`)** — appends `\n\n--- Client Reply #N ---\n<reply>` so prior character offsets never shift, flips resolved `Unclear`/`Missing` items to `Confirmed`, keeps vague replies `Unclear`, preserves all manual UI edits, and appends an `AuditEntry`.
+```text
+packages/analyzer/   Zod schemas, offline vague lexicon, prompt-injection sanitizer,
+                     quote verifier, anti-hallucination guard, adversarial critic,
+                     readiness & Cost of Ambiguity calculator, diff engine,
+                     role presets + 3 industry presets (web_dev, mobile_app, data_pipeline)
+apps/api/            Express API with API_OFFLINE fallback & self-check headers
+apps/web/            React 19 + Vite + Tailwind split workspace, Demo Recipe bar,
+                     click-to-highlight pulse anchors, Disagreements sub-panel,
+                     Brief Diff (v1 vs v2), Simulate API Off toggle, .md exports
+```
 
 ---
 
-## Trade-Offs
+## User Validation (Interview Quotes Placeholder)
 
-- **Deterministic rules by default vs. live LLM API**: A deterministic local extractor guarantees reproducibility, zero latency/cost, offline reliability, and easy testing without requiring API keys. The `ExtractorProvider` interface lets a live LLM adapter plug into the exact same guard and schema pipeline later.
-- **Append-only combined transcript for client replies**: Appending replies after a labeled separator slightly grows `analyzedText`, but guarantees 100% offset stability for every previously verified quote and lets users jump straight to quotes in both the original request and any follow-up reply.
-- **Hard-drop vs. unique-span downgrade**: Fabricated or duplicate ambiguous quotes are dropped completely rather than guessed; only uniquely locatable verbatim quotes with drifted offsets are downgraded to `Unclear` with repaired offsets.
-- **Client-side fallback transport**: The web app tries `POST /api/extract` and `POST /api/reingest` first and silently falls back to the identical local `@briefready/analyzer` module so the workspace remains usable even without starting the Express server. The header pill explicitly shows which transport ran (`Express API` vs. `Local deterministic`).
-- **Coarse-grained manual-edit preservation**: Manual edit flags are tracked per section (`title`, `summary`, `scopeItems`, `deliverablesChecklist`, `questions`) rather than per cell. This guarantees zero unexpected overwrites during reply merges or preset switches, at the cost of holding back auto-updates to an entire section once a user edits it.
+> Replace the placeholders below with real discovery interview quotes before final submission.
 
----
-
-## Known Limitations
-
-- **English-only pattern rules**: The deterministic vague-word lexicon and extraction regex rules only match English phrasing and may miss nuanced domain terms or indirect phrasing.
-- **No live LLM provider wired yet**: `LLM_API_KEY` is detected in `/api/health`, but no OpenAI/Anthropic/Gemini adapter is bundled; the service intentionally uses `deterministic-rules-v1`.
-- **Single-session in-memory state**: Edits, audit logs, and merged replies live in React state and reset on page reload (no database, localStorage persistence, or multi-user collaboration).
-- **No auth, billing, or external integrations**: Deliberately out of scope.
-- **UTF-16 offsets**: Character offsets are JavaScript UTF-16 code unit indices (`String.prototype.slice`), matching browser `<mark>` slicing and Node.js directly. Callers in other languages (e.g., Python code-point indexing) must account for surrogate pairs when emoji appear.
-- **Single highlight layer for `Confirmed`/`Unclear` spans**: The source pane highlights all vague words persistently and highlights one active `Confirmed`/`Unclear` span at a time on jump to keep dense documents readable.
+- **Participant 1 — [Name / Role, e.g., Freelance Product Designer]**
+  - *"Placeholder quote describing how vague client emails cause scope creep or unpaid revisions."*
+  - **Takeaway:** `[What validated or changed in BriefReady]`
+- **Participant 2 — [Name / Role, e.g., Agency Account Manager]**
+  - *"Placeholder quote on verifying claims back to original email lines before sending a SOW."*
+  - **Takeaway:** `[What validated or changed in BriefReady]`
+- **Participant 3 — [Name / Role, e.g., Independent Full-Stack Developer]**
+  - *"Placeholder quote on client reply follow-ups and tracking v1 vs v2 scope drift."*
+  - **Takeaway:** `[What validated or changed in BriefReady]`
 
 ---
 
-## Roadmap
+## Honest Limitations
 
-1. **Optional live LLM adapter** implementing `ExtractorProvider` with structured JSON output, token/cost tracking, and automatic fallback to `deterministic-rules-v1` (reusing the existing anti-hallucination guard unchanged).
-2. **Row-level edit tracking & undo/redo** so auto-resolved deliverables update individual untouched rows even when another row in the same section was edited.
-3. **Browser persistence (`localStorage`) & JSON import/export** for resuming reviews and audit logs across reloads.
-4. **Customizable vague-word lexicon** per agency or role preset (with team-specific risk rationales).
-5. **Diff view for client replies** highlighting side-by-side status transitions (`Missing → Confirmed`, `Unclear → Confirmed`) per reply turn.
-6. **Playwright browser smoke suite** automating keyboard tab navigation, drawer focus traps, scroll-to-span assertions, and zero-console-error checks in CI.
+- **Deterministic rule extractor by default**: No external LLM provider is bundled by default; `ExtractorProvider` and `AdversarialCriticProvider` are clean plug-in interfaces with deterministic local fallbacks.
+- **English-only lexicon and regex rules**: Indirect phrasing, sarcasm, or non-English requests can bypass deterministic detectors.
+- **Client-side workspace state**: Organizations, brief revisions, and audit logs persist in browser memory / `localStorage` rather than a multi-user backend database.
+- **Heuristic Cost of Ambiguity ranges**: Hours are explicit `baseHours * presetMultiplier` estimates shown in the **Show math** popover — not contractual quotes or billing rates.
+- **UTF-16 offsets**: Character indices match JavaScript `String.prototype.slice`; non-JS consumers must account for surrogate pairs around emoji.
+
+---
+
+## 2-Minute Backup Demo Recording Checklist
+
+Use the **Demo Recipe Fixtures** bar at the top of the workspace so every step runs deterministically offline:
+
+1. **0:00–0:20 — Messy brief (`(a) Messy brief`)**: Click **`(a) Messy brief`** (`"Build a modern website quickly, ASAP, budget TBD."`). Point out vague-term highlights on the left, `Confirmed / Unclear / Missing` triage tags with offsets on the right, and the initial **Readiness Meter** + **Cost of Ambiguity** (`Show math` popover).
+2. **0:20–0:45 — Click-to-highlight & Industry Preset**: Click an offset badge to show scroll + pulse animation on the left pane. Switch **Industry** to **`mobile_app`** or **`data_pipeline`** to watch readiness, multiplier, and missing-question ordering update live.
+3. **0:45–1:10 — Client reply loop & Brief Diff (`(b) Sample client reply`)**: Click **`(b) Sample client reply`**. Show the **`Brief Diff`** tab (`v1 vs v2`), status flips (`Missing → Confirmed`), readiness delta badge (`before → after`), and frozen audit entry in **`Audit`**.
+4. **1:10–1:30 — Security & Anti-Hallucination (`(c)` & `(d)`)**:
+   - Click **`(c) Injection payload`** to show instruction overrides neutralized into inert data (`prompt_injection_neutralized`).
+   - Click **`(d) Hallucination test`** to show fabricated and case-mismatched quotes quarantined in red under **`rejectedClaims`** and incrementing **`hallucinationsCaught`**.
+5. **1:30–1:50 — Adversarial Critic & Offline Mode**: Scroll to the **`Disagreements`** sub-panel inside **`Findings`**. Toggle **`Simulate API Off: ON`** and show the **`OFFLINE_RULE_MODE`** pill continuing to run with zero network calls.
+6. **1:50–2:00 — Export**: Open **`Draft Brief & Checklist`** (unresolved slots default to `To be confirmed`) and click **`Copy Markdown`** or **`Download .md`**.
