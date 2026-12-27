@@ -1,0 +1,21 @@
+{
+  "name": "briefready-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BriefReady monorepo — deterministic brief scoping, vague-term flagging, and grounded brief draft generation.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@briefready/web",
+    "dev:api": "npm run dev --workspace=@briefready/api",
+    "dev:all": "node scripts/dev.mjs",
+    "build": "npm run build --workspace=@briefready/analyzer && npm run build --workspace=@briefready/api && npm run build --workspace=@briefready/web",
+    "test": "npm run test --workspace=@briefready/analyzer && npm run test --workspace=@briefready/api && npm run test --workspace=@briefready/web",
+    "typecheck": "npm run typecheck --workspace=@briefready/analyzer && npm run typecheck --workspace=@briefready/api && npm run typecheck --workspace=@briefready/web"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

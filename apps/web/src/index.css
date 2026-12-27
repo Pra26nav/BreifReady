@@ -1,0 +1,152 @@
+@import "tailwindcss";
+
+@theme {
+  /* Warm Archival Editorial + Forest Green Palette (BriefReady Audit Workspace) */
+  --color-paper: #f5f4ef;
+  --color-surface: #ffffff;
+  --color-well: #f3f2ec;
+  --color-border-stone: #e2dfd6;
+  --color-border-strong: #c8c4b8;
+  --color-ink: #1b1b18;
+  --color-ink-muted: #55534b;
+  --color-ink-subtle: #6d6a60;
+
+  /* Forest Green Brand Accent */
+  --color-brand: #1e3d1c;
+  --color-brand-hover: #152d14;
+  --color-brand-soft: #e7f0de;
+
+  /* Semantic Grounding Accents */
+  --color-confirmed: #27421b;
+  --color-confirmed-border: #7fa05b;
+  --color-confirmed-bg: #dceac8;
+
+  --color-unclear: #7a3519;
+  --color-unclear-border: #d98a63;
+  --color-unclear-bg: #f9e3d2;
+
+  --color-missing: #7f1d1d;
+  --color-missing-border: #d48686;
+  --color-missing-bg: #fbe4e4;
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+.sr-only-focusable:not(:focus):not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Inline Source Highlight Marks */
+.mark-confirmed {
+  background-color: var(--color-confirmed-bg);
+  color: var(--color-ink);
+  border: 1px solid #b5ca9a;
+  border-bottom: 2px solid var(--color-confirmed-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.mark-confirmed:hover {
+  background-color: #cde2b2;
+  border-color: var(--color-confirmed-border);
+}
+
+.mark-confirmed-active {
+  background-color: #27421b;
+  color: #ffffff;
+  border-color: #1e3d1c;
+  box-shadow: 0 0 0 3px rgba(39, 66, 27, 0.25);
+}
+
+.mark-unclear {
+  background-color: var(--color-unclear-bg);
+  color: var(--color-ink);
+  border: 1px solid #e7bba4;
+  border-bottom: 2px solid var(--color-unclear-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.mark-unclear:hover {
+  background-color: #f5d3bc;
+  border-color: var(--color-unclear-border);
+}
+
+.mark-unclear-active {
+  background-color: #7a3519;
+  color: #ffffff;
+  border-color: #5c2610;
+  box-shadow: 0 0 0 3px rgba(122, 53, 25, 0.25);
+}
+
+.mark-vague {
+  background-color: #f5d5c1;
+  color: var(--color-ink);
+  border: 1px solid #d98a63;
+  border-bottom: 2px solid #b5542b;
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-weight: 500;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.mark-vague:hover {
+  background-color: #efc1a4;
+}
+
+.mark-vague-active {
+  background-color: #9a3d16;
+  color: #ffffff;
+  border-color: #6b290e;
+  box-shadow: 0 0 0 3px rgba(154, 61, 22, 0.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark-confirmed,
+  .mark-confirmed-active,
+  .mark-unclear,
+  .mark-unclear-active,
+  .mark-vague,
+  .mark-vague-active {
+    transition: none;
+  }
+}
