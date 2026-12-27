@@ -294,12 +294,13 @@ export default function App() {
     [applyPayloadRespectingEdits, showToast],
   );
 
+  const initialPresetRef = useRef<RolePreset>(preset);
   useEffect(() => {
-    void executeExtraction(initialSample.text, initialSample.defaultPreset, {
+    void executeExtraction(initialSample.text, initialPresetRef.current, {
       preserveEdits: false,
       auditSource: 'initial_extract',
     });
-  }, [executeExtraction, initialSample.defaultPreset, initialSample.text]);
+  }, [executeExtraction, initialSample.text]);
 
   const isDirty = rawRequest !== analyzedText;
 
@@ -477,6 +478,135 @@ export default function App() {
     );
   };
 
+  const performSaveBrief = useCallback(() => {
+    if (!payload) return;
+    const savedAt = new Date().toISOString();
+    const snapshot: SavedBriefSnapshot = {
+      id: `brief-${activeSampleId ?? 'custom'}-${preset}`,
+      title: editedTitle || 'To be confirmed',
+      revision: `REV 1.${replyCount}`,
+      preset,
+      savedAt,
+      summary: editedSummary || 'To be confirmed',
+      scopeCount: editedScopeItems.length,
+      deliverablesCount: editedDeliverables.length,
+      questionsCount: editedQuestions.length,
+    };
+    const nextSaved = saveBriefSnapshot(snapshot);
+    setSavedBriefs(nextSaved);
+    setLastSavedAt(savedAt);
+    showToast(`Saved "${snapshot.title}" (${snapshot.revision}) locally.`);
+  }, [
+    activeSampleId,
+    editedDeliverables.length,
+    editedQuestions.length,
+    editedScopeItems.length,
+    editedSummary,
+    editedTitle,
+    payload,
+    preset,
+    replyCount,
+    showToast,
+  ]);
+
+  const handleDownloadMarkdown = async () => {
+    if (!payload) return;
+    const md = formatEditedBriefAsMarkdown({
+      projectTitle: editedTitle,
+      summary: editedSummary,
+      scopeItems: editedScopeItems,
+      deliverablesChecklist: editedDeliverables,
+      questions: editedQuestions,
+      preset: payload.preset,
+      modelUsage: payload.modelUsage,
+    });
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const slug = (editedTitle || 'briefready-draft')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    link.download = `${slug || 'briefready-draft'}-rev-1-${replyCount}.md`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`Downloaded ${link.download}.`);
+  };
+
+  /**
+   * "Try First, Sign Up to Save" gate:
+   * Visitors can explore, paste, edit, and switch presets freely.
+   * Auth modal is triggered only when clicking Save Brief, Re-Ingest Reply, or Share/Export.
+   */
+  const requireAuthFor = (action: GatedAction, onAuthorized: () => void) => {
+    if (authUser) {
+      onAuthorized();
+      return;
+    }
+    setPendingAction(action);
+    setAuthModalOpen(true);
+  };
+
+  const handleAuthComplete = (user: AuthUser, isNewSignup: boolean) => {
+    saveAuthUser(user);
+    saveDefaultPreset(user.defaultPreset);
+    setAuthUser(user);
+    setAuthModalOpen(false);
+
+    // Apply chosen default preset from 1-step onboarding while preserving manual edits.
+    if (isNewSignup && user.defaultPreset !== preset) {
+      setPreset(user.defaultPreset);
+      const sourceText = analyzedText.trim() || rawRequest.trim();
+      if (sourceText) {
+        void executeExtraction(sourceText, user.defaultPreset, {
+          preserveEdits: true,
+          auditSource: 'preset_change',
+        });
+      }
+    }
+
+    const resumed = pendingAction;
+    setPendingAction(null);
+
+    if (resumed === 'save_brief') {
+      performSaveBrief();
+    } else if (resumed === 'reingest') {
+      setIsReplyDrawerOpen(true);
+      showToast(
+        isNewSignup
+          ? `Welcome, ${user.displayName}! Default preset saved (${user.defaultPreset}).`
+          : `Signed in as ${user.displayName}.`,
+      );
+    } else if (resumed === 'share_export') {
+      setShareMenuOpen(true);
+      showToast(
+        isNewSignup
+          ? `Welcome, ${user.displayName}! Share & export unlocked.`
+          : `Signed in as ${user.displayName}.`,
+      );
+    } else if (resumed === 'copy_markdown') {
+      void handleCopyMarkdown();
+    } else if (resumed === 'copy_plain_text') {
+      void handleCopyPlainText();
+    } else {
+      showToast(
+        isNewSignup
+          ? `Welcome, ${user.displayName}! Saved default preset: ${user.defaultPreset}.`
+          : `Signed in as ${user.displayName}.`,
+      );
+    }
+  };
+
+  const handleSignOut = () => {
+    clearAuthUser();
+    setAuthUser(null);
+    setShareMenuOpen(false);
+    showToast('Signed out. Your current workspace edits remain intact.');
+  };
+
   const handleTabKeyDown = (
     e: KeyboardEvent<HTMLButtonElement>,
     current: RightTab,
@@ -579,12 +709,58 @@ export default function App() {
               <button
                 type="button"
                 disabled={!payload}
-                onClick={() => setIsReplyDrawerOpen(true)}
+                onClick={() => requireAuthFor('save_brief', performSaveBrief)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-xs font-semibold text-ink hover:bg-well disabled:opacity-45"
+              >
+                <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="hidden sm:inline">Save Brief</span>
+              </button>
+
+              <ShareExportMenu
+                open={shareMenuOpen}
+                onToggle={() =>
+                  requireAuthFor('share_export', () =>
+                    setShareMenuOpen((o) => !o),
+                  )
+                }
+                onClose={() => setShareMenuOpen(false)}
+                onCopyMarkdown={() => void handleCopyMarkdown()}
+                onCopyPlainText={() => void handleCopyPlainText()}
+                onDownloadMarkdown={() => void handleDownloadMarkdown()}
+                onCopyJson={() => void handleCopyFullJson()}
+              />
+
+              <button
+                type="button"
+                disabled={!payload}
+                onClick={() =>
+                  requireAuthFor('reingest', () => setIsReplyDrawerOpen(true))
+                }
                 className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <MailPlus className="h-3.5 w-3.5" aria-hidden="true" />
                 Re-Ingest Reply
               </button>
+
+              {authUser && (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-border-stone bg-well py-1 pr-1.5 pl-2.5 text-[11px]">
+                  <span
+                    className="font-semibold text-ink"
+                    title={`${authUser.email} · default preset: ${authUser.defaultPreset}`}
+                  >
+                    {authUser.displayName.split(' ')[0]}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    aria-label="Sign out"
+                    title="Sign out"
+                    className="rounded-full p-1 text-ink-muted hover:bg-surface hover:text-ink"
+                  >
+                    <LogOut className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -622,12 +798,29 @@ export default function App() {
               >
                 audit_entries: {auditLog.length}
               </button>
+              {lastSavedAt && (
+                <span className="text-confirmed">
+                  saved ({savedBriefs.length})
+                </span>
+              )}
               {payload && (
                 <span className="inline-flex items-center gap-1 text-confirmed">
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                   {payload.verification.validCount}/
                   {payload.verification.checkedCount} verified
                 </span>
+              )}
+              {!authUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPendingAction(null);
+                    setAuthModalOpen(true);
+                  }}
+                  className="font-sans font-semibold text-brand hover:underline"
+                >
+                  Sign in
+                </button>
               )}
             </div>
           </div>
@@ -991,8 +1184,16 @@ export default function App() {
                           markManualEdit('deliverablesEdited');
                           setEditedDeliverables(items);
                         }}
-                        onCopyMarkdown={() => void handleCopyMarkdown()}
-                        onCopyPlainText={() => void handleCopyPlainText()}
+                        onCopyMarkdown={() =>
+                          requireAuthFor('copy_markdown', () => {
+                            void handleCopyMarkdown();
+                          })
+                        }
+                        onCopyPlainText={() =>
+                          requireAuthFor('copy_plain_text', () => {
+                            void handleCopyPlainText();
+                          })
+                        }
                       />
                     )}
                   </div>
@@ -1011,8 +1212,16 @@ export default function App() {
                           markManualEdit('questionsEdited');
                           setEditedQuestions(next);
                         }}
-                        onCopyMarkdown={() => void handleCopyMarkdown()}
-                        onCopyPlainText={() => void handleCopyPlainText()}
+                        onCopyMarkdown={() =>
+                          requireAuthFor('copy_markdown', () => {
+                            void handleCopyMarkdown();
+                          })
+                        }
+                        onCopyPlainText={() =>
+                          requireAuthFor('copy_plain_text', () => {
+                            void handleCopyPlainText();
+                          })
+                        }
                       />
                     )}
                   </div>
@@ -1037,6 +1246,23 @@ export default function App() {
           </section>
         </div>
       </main>
+
+      <AuthModal
+        open={authModalOpen}
+        gatedAction={pendingAction}
+        activePreset={preset}
+        previewTitle={editedTitle}
+        previewUnclearQuote={
+          payload?.vagueFlags.length
+            ? payload.vagueFlags.slice(0, 2).map((f) => f.quote).join(' ')
+            : 'clean modern look'
+        }
+        onClose={() => {
+          setAuthModalOpen(false);
+          setPendingAction(null);
+        }}
+        onComplete={handleAuthComplete}
+      />
 
       <ClientReplyDrawer
         open={isReplyDrawerOpen}
