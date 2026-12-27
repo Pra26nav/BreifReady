@@ -9,8 +9,7 @@ import {
   Bookmark,
   CheckCircle2,
   Eraser,
-  FileText,
-  LogOut,
+  Lock,
   MailPlus,
   Play,
 } from 'lucide-react';
@@ -57,6 +56,26 @@ import { EditableBriefPanel } from './components/EditableBriefPanel';
 import { EditableQuestionsPanel } from './components/EditableQuestionsPanel';
 import { AuditLogPanel } from './components/AuditLogPanel';
 import { ClientReplyDrawer } from './components/ClientReplyDrawer';
+import {
+  loadWorkspaceStore,
+  saveWorkspaceStore,
+  scanCustomVagueTerms,
+  type BriefRecord,
+  type CustomVagueTerm,
+  type OrgInvite,
+  type Organization,
+  type WorkspaceStore,
+} from './lib/organizations';
+import { BreadcrumbSwitchers } from './components/BreadcrumbSwitchers';
+import { WorkspaceHub } from './components/WorkspaceHub';
+import { CreateOrgModal } from './components/CreateOrgModal';
+import { EmptyOrgState } from './components/EmptyOrgState';
+import {
+  WorkspaceSettingsModal,
+  type SettingsTab,
+} from './components/WorkspaceSettingsModal';
+import { UserAvatarMenu } from './components/UserAvatarMenu';
+import { FirstBriefTour, type TourStepIndex } from './components/FirstBriefTour';
 import { AuthModal } from './components/AuthModal';
 import { ShareExportMenu } from './components/ShareExportMenu';
 import { Toast, type ToastMessage } from './components/Toast';
@@ -93,7 +112,46 @@ function countManualEdits(tracker: ManualEditsTracker): number {
 }
 
 export default function App() {
-  // Default to Northside Clinic matching the Stitch Audit Workspace reference
+  // Multi-organization workspace state (persisted to localStorage)
+  const [workspaceStore, setWorkspaceStore] = useState<WorkspaceStore>(() =>
+    loadWorkspaceStore(),
+  );
+  const [activeView, setActiveView] = useState<'workspace' | 'hub'>('workspace');
+  const [createOrgModalOpen, setCreateOrgModalOpen] = useState<boolean>(false);
+  const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
+  const [tourOpen, setTourOpen] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('briefready.tourDismissed.v1') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const [tourStep, setTourStep] = useState<TourStepIndex>(0);
+
+  const activeOrg =
+    workspaceStore.organizations.find(
+      (o) => o.id === workspaceStore.activeOrgId,
+    ) ?? workspaceStore.organizations[0]!;
+  const orgBriefs = workspaceStore.briefs.filter(
+    (b) => b.orgId === activeOrg.id,
+  );
+  const activeBrief =
+    orgBriefs.find((b) => b.id === workspaceStore.activeBriefId) ??
+    orgBriefs[0] ??
+    null;
+
+  const updateStore = useCallback(
+    (updater: (prev: WorkspaceStore) => WorkspaceStore) => {
+      setWorkspaceStore((prev) => {
+        const next = updater(prev);
+        saveWorkspaceStore(next);
+        return next;
+      });
+    },
+    [],
+  );
+
   const initialSample = SAMPLE_REQUESTS[0]!;
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => loadAuthUser());
   const [savedBriefs, setSavedBriefs] = useState<SavedBriefSnapshot[]>(() =>
@@ -105,13 +163,21 @@ export default function App() {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   const [preset, setPreset] = useState<RolePreset>(
-    () => loadDefaultPreset() ?? initialSample.defaultPreset,
+    () =>
+      activeBrief?.preset ??
+      loadDefaultPreset() ??
+      activeOrg.defaultPreset ??
+      initialSample.defaultPreset,
   );
   const [activeSampleId, setActiveSampleId] = useState<SampleRequest['id'] | null>(
-    initialSample.id,
+    activeBrief?.sampleId ?? initialSample.id,
   );
-  const [rawRequest, setRawRequest] = useState<string>(initialSample.text);
-  const [analyzedText, setAnalyzedText] = useState<string>(initialSample.text);
+  const [rawRequest, setRawRequest] = useState<string>(
+    activeBrief?.sourceText ?? initialSample.text,
+  );
+  const [analyzedText, setAnalyzedText] = useState<string>(
+    activeBrief?.sourceText ?? initialSample.text,
+  );
   const [payload, setPayload] = useState<ReviewPayload | null>(null);
   const [replyCount, setReplyCount] = useState<number>(0);
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
@@ -216,13 +282,16 @@ export default function App() {
       targetPreset: RolePreset,
       opts?: {
         preserveEdits?: boolean;
+        preserveRevision?: boolean;
         auditSource?: AuditEntry['source'];
         auditLabel?: string;
         toastOnDone?: string;
+        targetBriefId?: string | null;
       },
     ) => {
       if (!text.trim()) return;
       const preserveEdits = opts?.preserveEdits ?? false;
+      const preserveRevision = opts?.preserveRevision ?? preserveEdits;
       setIsExtracting(true);
       setSelection(null);
       try {
@@ -236,9 +305,47 @@ export default function App() {
         setTransport(response.transport);
         setLeftView('highlights');
 
-        if (!preserveEdits) {
+        if (!preserveRevision) {
           setReplyCount(0);
+        }
+        if (!preserveEdits) {
           setFindingsFilter('all');
+        }
+
+        // Sync live counts back into the active BriefRecord in workspaceStore
+        const briefIdToSync =
+          opts?.targetBriefId !== undefined
+            ? opts.targetBriefId
+            : workspaceStore.activeBriefId;
+        if (briefIdToSync) {
+          updateStore((prev) => ({
+            ...prev,
+            briefs: prev.briefs.map((b) =>
+              b.id === briefIdToSync
+                ? {
+                    ...b,
+                    preset: targetPreset,
+                    sourceText: text,
+                    verifiedCount: response.payload.verification.validCount,
+                    checkedCount: response.payload.verification.checkedCount,
+                    confirmedCount: response.payload.confirmedItems.length,
+                    unclearCount: response.payload.unclearItems.length,
+                    missingCount: response.payload.missingItems.length,
+                    updatedAt: new Date().toISOString(),
+                    ...(preserveRevision ? {} : { revisionNumber: 0 }),
+                    ...(preserveEdits
+                      ? {}
+                      : {
+                          title:
+                            response.payload.briefDraft.projectTitle ===
+                            'To be confirmed'
+                              ? b.title
+                              : response.payload.briefDraft.projectTitle,
+                        }),
+                  }
+                : b,
+            ),
+          }));
         }
 
         const presetInfo = ROLE_PRESETS[targetPreset];
@@ -291,16 +398,21 @@ export default function App() {
         setIsExtracting(false);
       }
     },
-    [applyPayloadRespectingEdits, showToast],
+    [applyPayloadRespectingEdits, showToast, updateStore, workspaceStore.activeBriefId],
   );
 
   const initialPresetRef = useRef<RolePreset>(preset);
+  const initialTextRef = useRef<string>(rawRequest);
+  const initialBriefIdRef = useRef<string | null>(activeBrief?.id ?? null);
   useEffect(() => {
-    void executeExtraction(initialSample.text, initialPresetRef.current, {
+    if (!initialTextRef.current.trim()) return;
+    void executeExtraction(initialTextRef.current, initialPresetRef.current, {
       preserveEdits: false,
+      preserveRevision: true,
       auditSource: 'initial_extract',
+      targetBriefId: initialBriefIdRef.current,
     });
-  }, [executeExtraction, initialSample.text]);
+  }, [executeExtraction]);
 
   const isDirty = rawRequest !== analyzedText;
 
@@ -365,6 +477,28 @@ export default function App() {
       setTransport(response.transport);
       setIsReplyDrawerOpen(false);
       setLeftView('highlights');
+
+      if (activeBrief) {
+        updateStore((prev) => ({
+          ...prev,
+          briefs: prev.briefs.map((b) =>
+            b.id === activeBrief.id
+              ? {
+                  ...b,
+                  revisionNumber: nextReplyNum,
+                  sourceText: response.result.combinedSourceText,
+                  verifiedCount: response.result.payload.verification.validCount,
+                  checkedCount:
+                    response.result.payload.verification.checkedCount,
+                  confirmedCount: response.result.payload.confirmedItems.length,
+                  unclearCount: response.result.payload.unclearItems.length,
+                  missingCount: response.result.payload.missingItems.length,
+                  updatedAt: new Date().toISOString(),
+                }
+              : b,
+          ),
+        }));
+      }
 
       const auditWithPreserved: AuditEntry = {
         ...response.result.auditEntry,
@@ -607,6 +741,197 @@ export default function App() {
     showToast('Signed out. Your current workspace edits remain intact.');
   };
 
+  const handleOpenBrief = (briefId: string) => {
+    const target = workspaceStore.briefs.find((b) => b.id === briefId);
+    if (!target) return;
+    updateStore((prev) => ({
+      ...prev,
+      activeOrgId: target.orgId,
+      activeBriefId: target.id,
+    }));
+    setActiveView('workspace');
+    setPreset(target.preset);
+    setActiveSampleId(target.sampleId);
+    setRawRequest(target.sourceText);
+    setAnalyzedText(target.sourceText);
+    setReplyCount(target.revisionNumber);
+    setRightTab('findings');
+    if (target.sourceText.trim()) {
+      void executeExtraction(target.sourceText, target.preset, {
+        preserveEdits: false,
+        preserveRevision: true,
+        auditSource: 'initial_extract',
+        auditLabel: `Opened ${target.title}`,
+        targetBriefId: target.id,
+      });
+    } else {
+      setPayload(null);
+      setEditedTitle(target.title);
+      setEditedSummary('To be confirmed');
+      setEditedScopeItems([]);
+      setEditedDeliverables([]);
+      setEditedQuestions([]);
+      setLeftView('edit');
+    }
+  };
+
+  const handleSelectOrg = (orgId: string) => {
+    const org = workspaceStore.organizations.find((o) => o.id === orgId);
+    if (!org) return;
+    const firstBrief =
+      workspaceStore.briefs.find((b) => b.orgId === orgId) ?? null;
+    updateStore((prev) => ({
+      ...prev,
+      activeOrgId: orgId,
+      activeBriefId: firstBrief?.id ?? null,
+    }));
+    if (activeView === 'hub') {
+      showToast(`Switched to ${org.name}.`);
+      return;
+    }
+    if (firstBrief) {
+      handleOpenBrief(firstBrief.id);
+      showToast(`Switched to ${org.name}.`);
+    } else {
+      setActiveView('hub');
+      showToast(`Switched to ${org.name}. Create a brief to get started.`);
+    }
+  };
+
+  const handleCreateBrief = () => {
+    const newBrief: BriefRecord = {
+      id: `brief-${Date.now()}`,
+      orgId: activeOrg.id,
+      title: 'Untitled Brief',
+      revisionNumber: 0,
+      preset: activeOrg.defaultPreset,
+      sourceText: '',
+      senderMeta: `Created in ${activeOrg.name}`,
+      updatedAt: new Date().toISOString(),
+      verifiedCount: 0,
+      checkedCount: 0,
+      missingCount: 0,
+      unclearCount: 0,
+      confirmedCount: 0,
+      sampleId: null,
+    };
+    updateStore((prev) => ({
+      ...prev,
+      briefs: [newBrief, ...prev.briefs],
+      activeBriefId: newBrief.id,
+    }));
+    setActiveView('workspace');
+    setPreset(newBrief.preset);
+    setActiveSampleId(null);
+    setRawRequest('');
+    setAnalyzedText('');
+    setPayload(null);
+    setReplyCount(0);
+    setEditedTitle(newBrief.title);
+    setEditedSummary('To be confirmed');
+    setEditedScopeItems([]);
+    setEditedDeliverables([]);
+    setEditedQuestions([]);
+    updateManualEdits(EMPTY_EDITS);
+    setLeftView('edit');
+    setRightTab('findings');
+    showToast(`Created new brief in ${activeOrg.name}. Paste a client request to begin.`);
+  };
+
+  const handleCreateOrg = (newOrg: Organization) => {
+    updateStore((prev) => ({
+      ...prev,
+      organizations: [...prev.organizations, newOrg],
+      activeOrgId: newOrg.id,
+      activeBriefId: null,
+    }));
+    setCreateOrgModalOpen(false);
+    setPreset(newOrg.defaultPreset);
+    setActiveView('hub');
+    showToast(`Created organization "${newOrg.name}".`);
+  };
+
+  const handleSaveOrgSettings = (patch: {
+    defaultPreset: RolePreset;
+    customVagueTerms: CustomVagueTerm[];
+    invites: OrgInvite[];
+  }) => {
+    updateStore((prev) => ({
+      ...prev,
+      organizations: prev.organizations.map((org) =>
+        org.id === activeOrg.id
+          ? {
+              ...org,
+              defaultPreset: patch.defaultPreset,
+              customVagueTerms: patch.customVagueTerms,
+              invites: patch.invites,
+            }
+          : org,
+      ),
+    }));
+    showToast(`Saved settings for ${activeOrg.name}.`);
+  };
+
+  const handleTrySampleInOrg = () => {
+    const sample =
+      SAMPLE_REQUESTS.find((s) => s.defaultPreset === activeOrg.defaultPreset) ??
+      SAMPLE_REQUESTS[0]!;
+    const newBrief: BriefRecord = {
+      id: `brief-${Date.now()}`,
+      orgId: activeOrg.id,
+      title:
+        sample.id === 'northside'
+          ? 'Northside Clinic Patient Intake Portal'
+          : sample.label,
+      revisionNumber: 0,
+      preset: sample.defaultPreset,
+      sourceText: sample.text,
+      senderMeta: sample.senderMeta,
+      updatedAt: new Date().toISOString(),
+      verifiedCount: 0,
+      checkedCount: 0,
+      missingCount: 0,
+      unclearCount: 0,
+      confirmedCount: 0,
+      sampleId: sample.id,
+    };
+    updateStore((prev) => ({
+      ...prev,
+      briefs: [newBrief, ...prev.briefs],
+      activeBriefId: newBrief.id,
+    }));
+    setActiveView('workspace');
+    setPreset(sample.defaultPreset);
+    setActiveSampleId(sample.id);
+    setRawRequest(sample.text);
+    void executeExtraction(sample.text, sample.defaultPreset, {
+      preserveEdits: false,
+      auditSource: 'initial_extract',
+      auditLabel: `Sample: ${sample.label}`,
+      targetBriefId: newBrief.id,
+      toastOnDone: `Loaded "${sample.label}" sample in ${activeOrg.name}.`,
+    });
+  };
+
+  const dismissTour = () => {
+    setTourOpen(false);
+    try {
+      window.localStorage.setItem('briefready.tourDismissed.v1', '1');
+    } catch {
+      // Ignore storage errors.
+    }
+  };
+
+  const handleTourStepChange = (next: TourStepIndex) => {
+    setTourStep(next);
+    if (next === 1 && activeView === 'workspace') {
+      setRightTab('questions');
+    } else if (next === 0 && activeView === 'workspace') {
+      setRightTab('findings');
+      setLeftView('highlights');
+    }
+  };
+
   const handleTabKeyDown = (
     e: KeyboardEvent<HTMLButtonElement>,
     current: RightTab,
@@ -626,14 +951,26 @@ export default function App() {
   };
 
   const activeSample = SAMPLE_REQUESTS.find((s) => s.id === activeSampleId);
+  const customVagueFlags = payload
+    ? scanCustomVagueTerms(
+        analyzedText,
+        activeOrg.customVagueTerms ?? [],
+        payload.vagueFlags,
+      )
+    : [];
+  const mergedVagueFlags = payload
+    ? [...payload.vagueFlags, ...customVagueFlags].sort(
+        (a, b) => a.startOffset - b.startOffset || a.endOffset - b.endOffset,
+      )
+    : [];
+
   const totalFindings = payload
     ? payload.confirmedItems.length +
       payload.unclearItems.length +
       payload.missingItems.length +
-      payload.vagueFlags.length
+      mergedVagueFlags.length
     : 0;
   const manualEditCount = countManualEdits(manualEdits);
-  const revisionLabel = `REV 1.${replyCount}`;
 
   return (
     <div className="min-h-screen bg-paper text-ink">
@@ -646,121 +983,124 @@ export default function App() {
 
       {/* Top Two-Tier Editorial Header */}
       <header className="sticky top-0 z-20 bg-surface">
-        {/* Row 1: Brand / Project Title / Preset Switcher / Re-Ingest Reply */}
+        {/* Row 1: Interactive Breadcrumb Switchers / Preset Switcher / Re-Ingest Reply */}
         <div className="border-b border-border-stone">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand text-white"
-                aria-hidden="true"
-              >
-                <FileText className="h-4 w-4" />
-              </div>
-              <span className="font-serif text-[21px] font-bold leading-none tracking-tight text-ink">
-                BriefReady
-              </span>
-              <span className="text-border-strong" aria-hidden="true">
-                /
-              </span>
-              <h1 className="truncate text-[14px] font-semibold text-ink">
-                {editedTitle || 'To be confirmed'}
-              </h1>
-              <button
-                type="button"
-                onClick={() => setRightTab('audit')}
-                title="View revision & audit history"
-                className="shrink-0 rounded border border-border-stone bg-well px-2 py-0.5 font-mono text-[10px] font-semibold tracking-wide text-ink-muted hover:border-border-strong hover:text-ink"
-              >
-                {revisionLabel}
-              </button>
-            </div>
+            <BreadcrumbSwitchers
+              organizations={workspaceStore.organizations}
+              activeOrg={activeOrg}
+              orgBriefs={orgBriefs}
+              activeBrief={activeBrief}
+              activeView={activeView}
+              onOpenHub={() => setActiveView('hub')}
+              onSelectOrg={handleSelectOrg}
+              onOpenCreateOrg={() => setCreateOrgModalOpen(true)}
+              onSelectBrief={handleOpenBrief}
+              onCreateBrief={handleCreateBrief}
+              onOpenAudit={() => {
+                setActiveView('workspace');
+                setRightTab('audit');
+              }}
+            />
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Preset Segmented Pill Bar */}
-              <div
-                className="inline-flex items-center gap-0.5 rounded-lg border border-border-stone bg-well p-1"
-                role="group"
-                aria-label="Role preset template"
-              >
-                <span className="hidden px-2 font-mono text-[11px] font-medium text-ink-subtle sm:inline">
-                  Preset:
-                </span>
-                {ROLE_PRESET_LIST.map((item) => {
-                  const active = preset === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handlePresetChange(item.id)}
-                      title={item.description}
-                      className={`rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition-colors ${
-                        active
-                          ? 'border border-border-strong bg-surface font-semibold text-ink shadow-xs'
-                          : 'border border-transparent text-ink-muted hover:text-ink'
-                      }`}
-                    >
-                      {item.id}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <button
-                type="button"
-                disabled={!payload}
-                onClick={() => requireAuthFor('save_brief', performSaveBrief)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-xs font-semibold text-ink hover:bg-well disabled:opacity-45"
-              >
-                <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
-                <span className="hidden sm:inline">Save Brief</span>
-              </button>
-
-              <ShareExportMenu
-                open={shareMenuOpen}
-                onToggle={() =>
-                  requireAuthFor('share_export', () =>
-                    setShareMenuOpen((o) => !o),
-                  )
-                }
-                onClose={() => setShareMenuOpen(false)}
-                onCopyMarkdown={() => void handleCopyMarkdown()}
-                onCopyPlainText={() => void handleCopyPlainText()}
-                onDownloadMarkdown={() => void handleDownloadMarkdown()}
-                onCopyJson={() => void handleCopyFullJson()}
-              />
-
-              <button
-                type="button"
-                disabled={!payload}
-                onClick={() =>
-                  requireAuthFor('reingest', () => setIsReplyDrawerOpen(true))
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                <MailPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                Re-Ingest Reply
-              </button>
-
-              {authUser && (
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-border-stone bg-well py-1 pr-1.5 pl-2.5 text-[11px]">
-                  <span
-                    className="font-semibold text-ink"
-                    title={`${authUser.email} · default preset: ${authUser.defaultPreset}`}
+            <div className="flex flex-wrap items-center gap-2">
+              {activeView === 'workspace' && (
+                <>
+                  {/* Preset Segmented Pill Bar */}
+                  <div
+                    className="hidden items-center gap-0.5 rounded-lg border border-border-stone bg-well p-1 xl:inline-flex"
+                    role="group"
+                    aria-label="Role preset template"
                   >
-                    {authUser.displayName.split(' ')[0]}
-                  </span>
+                    <span className="px-2 font-mono text-[11px] font-medium text-ink-subtle">
+                      Preset:
+                    </span>
+                    {ROLE_PRESET_LIST.map((item) => {
+                      const active = preset === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => handlePresetChange(item.id)}
+                          title={item.description}
+                          className={`rounded-md px-2 py-1 font-mono text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border border-border-strong bg-surface font-semibold text-ink shadow-xs'
+                              : 'border border-transparent text-ink-muted hover:text-ink'
+                          }`}
+                        >
+                          {item.id}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <button
                     type="button"
-                    onClick={handleSignOut}
-                    aria-label="Sign out"
-                    title="Sign out"
-                    className="rounded-full p-1 text-ink-muted hover:bg-surface hover:text-ink"
+                    disabled={!payload}
+                    onClick={() =>
+                      requireAuthFor('save_brief', performSaveBrief)
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-xs font-semibold text-ink hover:bg-well disabled:opacity-45"
                   >
-                    <LogOut className="h-3 w-3" aria-hidden="true" />
+                    <Bookmark className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden md:inline">Save</span>
                   </button>
-                </div>
+
+                  <ShareExportMenu
+                    open={shareMenuOpen}
+                    onToggle={() =>
+                      requireAuthFor('share_export', () =>
+                        setShareMenuOpen((o) => !o),
+                      )
+                    }
+                    onClose={() => setShareMenuOpen(false)}
+                    onCopyMarkdown={() => void handleCopyMarkdown()}
+                    onCopyPlainText={() => void handleCopyPlainText()}
+                    onDownloadMarkdown={() => void handleDownloadMarkdown()}
+                    onCopyJson={() => void handleCopyFullJson()}
+                  />
+
+                  <button
+                    type="button"
+                    disabled={!payload}
+                    onClick={() =>
+                      requireAuthFor('reingest', () =>
+                        setIsReplyDrawerOpen(true),
+                      )
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    <MailPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Re-Ingest Reply
+                  </button>
+                </>
               )}
+
+              <UserAvatarMenu
+                user={authUser}
+                organizations={workspaceStore.organizations}
+                activeOrg={activeOrg}
+                onSelectOrg={handleSelectOrg}
+                onOpenCreateOrg={() => setCreateOrgModalOpen(true)}
+                onOpenSettings={() => {
+                  setSettingsTab('general');
+                  setSettingsOpen(true);
+                }}
+                onReplayTour={() => {
+                  setActiveView('workspace');
+                  setRightTab('findings');
+                  setLeftView('highlights');
+                  setTourStep(0);
+                  setTourOpen(true);
+                }}
+                onSignIn={() => {
+                  setPendingAction(null);
+                  setAuthModalOpen(true);
+                }}
+                onSignOut={handleSignOut}
+              />
             </div>
           </div>
         </div>
@@ -786,6 +1126,11 @@ export default function App() {
                 <strong className="font-semibold text-ink">
                   To be confirmed
                 </strong>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 text-ink">
+                <Lock className="h-3 w-3 text-confirmed" aria-hidden="true" />
+                Client messages stay scoped to your selected workspace
               </span>
             </div>
 
@@ -827,7 +1172,32 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Two-Column Audit Workspace */}
+      {/* Main Content: Empty Org Onboarding, Workspace Hub, OR Audit Workspace */}
+      {orgBriefs.length === 0 ? (
+        <main id="main-workspace">
+          <EmptyOrgState
+            activeOrg={activeOrg}
+            onPasteRequest={handleCreateBrief}
+            onTrySample={handleTrySampleInOrg}
+            onInviteTeammate={() => {
+              setSettingsTab('team');
+              setSettingsOpen(true);
+            }}
+          />
+        </main>
+      ) : activeView === 'hub' ? (
+        <main id="main-workspace">
+          <WorkspaceHub
+            organizations={workspaceStore.organizations}
+            activeOrg={activeOrg}
+            orgBriefs={orgBriefs}
+            onSelectOrg={handleSelectOrg}
+            onOpenBrief={handleOpenBrief}
+            onCreateBrief={handleCreateBrief}
+            onOpenCreateOrg={() => setCreateOrgModalOpen(true)}
+          />
+        </main>
+      ) : (
       <main
         id="main-workspace"
         className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6"
@@ -980,9 +1350,13 @@ export default function App() {
                   placeholder="Paste a messy client email, Slack thread, or project spec here..."
                   className="min-h-[400px] flex-1 resize-y rounded-lg border border-border-strong bg-well/45 p-3.5 text-[14px] leading-7 text-ink placeholder:text-ink-subtle focus:border-brand focus:bg-surface focus:outline-none"
                 />
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-[11px] text-ink-subtle">
-                    {rawRequest.length} chars
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] text-ink-muted">
+                    <Lock className="h-3 w-3 text-confirmed" aria-hidden="true" />
+                    Client messages stay scoped to {activeOrg.name}
+                    <span className="font-mono text-ink-subtle">
+                      · {rawRequest.length} chars
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -1029,7 +1403,7 @@ export default function App() {
                 )}
                 <SourceHighlighter
                   rawText={analyzedText}
-                  vagueFlags={payload?.vagueFlags ?? []}
+                  vagueFlags={mergedVagueFlags}
                   confirmedItems={payload?.confirmedItems ?? []}
                   unclearItems={payload?.unclearItems ?? []}
                   missingItems={payload?.missingItems ?? []}
@@ -1145,7 +1519,7 @@ export default function App() {
                         confirmedItems={payload.confirmedItems}
                         unclearItems={payload.unclearItems}
                         missingItems={payload.missingItems}
-                        vagueFlags={payload.vagueFlags}
+                        vagueFlags={mergedVagueFlags}
                         selectedKey={selection?.key ?? null}
                         statusFilter={findingsFilter}
                         onStatusFilterChange={setFindingsFilter}
@@ -1246,6 +1620,32 @@ export default function App() {
           </section>
         </div>
       </main>
+      )}
+
+      <WorkspaceSettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        organization={activeOrg}
+        onClose={() => setSettingsOpen(false)}
+        onSave={handleSaveOrgSettings}
+      />
+
+      <CreateOrgModal
+        open={createOrgModalOpen}
+        onClose={() => setCreateOrgModalOpen(false)}
+        onCreate={handleCreateOrg}
+      />
+
+      <FirstBriefTour
+        open={tourOpen && activeView === 'workspace' && orgBriefs.length > 0 && !authModalOpen && !createOrgModalOpen && !settingsOpen && !isReplyDrawerOpen}
+        step={tourStep}
+        onStepChange={handleTourStepChange}
+        onSkip={dismissTour}
+        onFinish={() => {
+          dismissTour();
+          showToast('Tour complete — replay anytime from the avatar menu.');
+        }}
+      />
 
       <AuthModal
         open={authModalOpen}

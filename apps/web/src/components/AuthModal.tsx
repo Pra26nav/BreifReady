@@ -415,9 +415,12 @@ export function AuthModal({
                 </form>
               )}
 
-              <p className="font-mono text-[10.5px] leading-relaxed text-ink-subtle">
-                Local demo auth only · stored in browser localStorage · your
-                current edits stay intact.
+              <p className="flex items-center gap-1.5 font-mono text-[10.5px] leading-relaxed text-ink-subtle">
+                <Lock className="h-3 w-3 shrink-0 text-confirmed" aria-hidden="true" />
+                <span>
+                  Client messages stay scoped to your selected workspace ·
+                  local demo auth only.
+                </span>
               </p>
             </div>
           ) : (

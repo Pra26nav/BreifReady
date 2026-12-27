@@ -1,5 +1,11 @@
-import { analyzeBrief, type RolePreset } from '@briefready/analyzer';
+import { analyzeBrief, type RolePreset, type VagueFlag } from '@briefready/analyzer';
 import { SAMPLE_REQUESTS } from './samples';
+
+export interface CustomVagueTerm {
+  id: string;
+  term: string;
+  whyRisky: string;
+}
 
 export type OrgRole = 'Owner' | 'Reviewer' | 'Viewer';
 
@@ -43,7 +49,53 @@ export interface Organization {
   badgeColor: string;
   defaultPreset: RolePreset;
   invites: OrgInvite[];
+  customVagueTerms?: CustomVagueTerm[];
   createdAt: string;
+}
+
+/**
+ * Scans unmodified `rawText` for organization-specific custom vague terms,
+ * returning verified `VagueFlag` spans that merge directly into the workspace.
+ */
+export function scanCustomVagueTerms(
+  rawText: string,
+  customTerms: readonly CustomVagueTerm[],
+  existingFlags: readonly VagueFlag[],
+): VagueFlag[] {
+  if (!rawText || customTerms.length === 0) return [];
+  const added: VagueFlag[] = [];
+
+  for (const entry of customTerms) {
+    const clean = entry.term.trim();
+    if (!clean) continue;
+    const escaped = clean.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`\\b${escaped}\\b`, 'gi');
+    let match: RegExpExecArray | null;
+    while ((match = regex.exec(rawText)) !== null) {
+      const quote = match[0];
+      const startOffset = match.index;
+      const endOffset = startOffset + quote.length;
+      const overlaps =
+        existingFlags.some(
+          (f) => f.startOffset === startOffset && f.endOffset === endOffset,
+        ) ||
+        added.some(
+          (f) => f.startOffset === startOffset && f.endOffset === endOffset,
+        );
+      if (overlaps) continue;
+      added.push({
+        term: clean,
+        quote,
+        startOffset,
+        endOffset,
+        whyRisky:
+          entry.whyRisky.trim() ||
+          `Flagged by custom workspace lexicon rule for "${clean}".`,
+      });
+    }
+  }
+
+  return added;
 }
 
 export interface WorkspaceStore {
