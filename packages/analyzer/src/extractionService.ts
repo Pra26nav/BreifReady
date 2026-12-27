@@ -10,8 +10,10 @@ import {
   type ModelUsage,
   type PrioritizedQuestion,
   type QuestionPriority,
+  type RejectedClaim,
   type ReviewPayload,
 } from './reviewSchemas.js';
+import { sanitizePromptInput } from './sanitizer.js';
 import {
   TO_BE_CONFIRMED,
   type BriefDeliverableItem,
@@ -24,7 +26,11 @@ import {
   type UnresolvedField,
   type VagueFlag,
 } from './schemas.js';
-import { verifyGrounding, verifyQuoteSubstring } from './verify.js';
+import {
+  verifyGrounding,
+  verifyQuoteAgainstRawRequest,
+  verifyQuoteSubstring,
+} from './verify.js';
 
 /**
  * Unverified candidate item emitted by an LLM adapter or deterministic extractor.
@@ -213,12 +219,15 @@ export function applyAntiHallucinationGuard(
   confirmedItems: ExtractedItem[];
   unclearItems: ExtractedItem[];
   missingItems: ExtractedItem[];
+  rejectedClaims: RejectedClaim[];
+  hallucinationsCaught: number;
   guardReport: GuardReport;
 } {
   const onSpanMismatch = options.onSpanMismatch ?? 'downgrade';
   const confirmedItems: ExtractedItem[] = [];
   const unclearItems: ExtractedItem[] = [];
   const missingItems: ExtractedItem[] = [];
+  const rejectedClaims: RejectedClaim[] = [];
   const events: HallucinationGuardEvent[] = [];
 
   let inspectedCount = 0;
@@ -253,14 +262,15 @@ export function applyAntiHallucinationGuard(
 
     inspectedCount += 1;
 
-    const exactCheck = verifyQuoteSubstring(
+    // Case-sensitive exact span check first, then case-sensitive normalized substring check.
+    const guardCheck = verifyQuoteAgainstRawRequest(
       rawRequest,
       candidate.quote,
       candidate.startOffset,
       candidate.endOffset,
     );
 
-    if (exactCheck.ok) {
+    if (guardCheck.ok) {
       passedCount += 1;
       pushVerified({
         id: candidate.id,
@@ -283,7 +293,7 @@ export function applyAntiHallucinationGuard(
 
     if (uniqueSpan) {
       downgradedCount += 1;
-      const reason = `Anti-hallucination guard downgraded item to Unclear: claimed span [${candidate.startOffset}, ${candidate.endOffset}) failed exact verification (${exactCheck.reason}), relocated to unique verbatim span [${uniqueSpan.startOffset}, ${uniqueSpan.endOffset}).`;
+      const reason = `Anti-hallucination guard downgraded item to Unclear: claimed span [${candidate.startOffset}, ${candidate.endOffset}) failed exact verification (${guardCheck.reason}), relocated to unique verbatim span [${uniqueSpan.startOffset}, ${uniqueSpan.endOffset}).`;
       events.push({
         itemId: candidate.id,
         label: candidate.label,
@@ -310,12 +320,22 @@ export function applyAntiHallucinationGuard(
       continue;
     }
 
-    // Fabricated, altered, or unlocatable quote -> HARD DROP from brief.
+    // Fabricated, case-mismatched, altered, or unlocatable quote -> HARD REJECT into rejectedClaims.
     droppedCount += 1;
     const reason =
       onSpanMismatch === 'drop'
-        ? `Anti-hallucination guard dropped item: ${exactCheck.reason}`
-        : `Anti-hallucination guard dropped item because quote was not found verbatim as a unique substring in rawRequest (${exactCheck.reason}).`;
+        ? `Anti-hallucination guard rejected claim: ${guardCheck.reason}`
+        : `Anti-hallucination guard rejected claim (${guardCheck.mode}): ${guardCheck.reason}`;
+    rejectedClaims.push({
+      itemId: candidate.id,
+      label: candidate.label,
+      category: candidate.category,
+      originalStatus: candidate.status,
+      quote: candidate.quote,
+      startOffset: candidate.startOffset,
+      endOffset: candidate.endOffset,
+      reason,
+    });
     events.push({
       itemId: candidate.id,
       label: candidate.label,
@@ -335,12 +355,16 @@ export function applyAntiHallucinationGuard(
     confirmedItems,
     unclearItems,
     missingItems,
+    rejectedClaims,
+    hallucinationsCaught: rejectedClaims.length,
     guardReport: {
       enforced: true,
       inspectedCount,
       passedCount,
       downgradedCount,
       droppedCount,
+      hallucinationsCaught: rejectedClaims.length,
+      rejectedClaims,
       events,
     },
   };
@@ -697,8 +721,12 @@ export async function extractBriefReview(
     throw new Error('rawRequest cannot be empty.');
   }
 
-  // Always run the deterministic vague-word lexicon pass on unmodified rawRequest.
+  // Always run the deterministic vague-word lexicon pass on untouched rawRequest.
   const vagueFlags = runVagueLexiconPass(rawRequest);
+
+  // Neutralize instruction-override phrases into inert data before sending text to extractors.
+  const sanitization = sanitizePromptInput(rawRequest);
+  const extractorInput = sanitization.sanitizedText;
 
   const fallbackExtractor = createDeterministicExtractor();
   let output: ProviderExtractionOutput;
@@ -709,19 +737,19 @@ export async function extractBriefReview(
 
   if (options.provider) {
     try {
-      output = await options.provider.extract(rawRequest, preset);
+      output = await options.provider.extract(extractorInput, preset);
       usageMode = 'llm';
       usedFallback = false;
       fallbackReason = null;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      output = await fallbackExtractor.extract(rawRequest, preset);
+      output = await fallbackExtractor.extract(extractorInput, preset);
       usageMode = 'llm_with_fallback';
       usedFallback = true;
       fallbackReason = `Primary provider "${options.provider.providerName}" failed (${message}); fell back to deterministic extractor.`;
     }
   } else {
-    output = await fallbackExtractor.extract(rawRequest, preset);
+    output = await fallbackExtractor.extract(extractorInput, preset);
   }
 
   // Hard anti-hallucination guard over every candidate item.
@@ -813,6 +841,9 @@ export async function extractBriefReview(
     prioritizedQuestions,
     briefDraft,
     guardReport: guarded.guardReport,
+    rejectedClaims: guarded.rejectedClaims,
+    hallucinationsCaught: guarded.hallucinationsCaught,
+    sanitization,
     verification,
     modelUsage,
   });

@@ -1520,6 +1520,8 @@ export default function App() {
                         unclearItems={payload.unclearItems}
                         missingItems={payload.missingItems}
                         vagueFlags={mergedVagueFlags}
+                        rejectedClaims={payload.rejectedClaims}
+                        hallucinationsCaught={payload.hallucinationsCaught}
                         selectedKey={selection?.key ?? null}
                         statusFilter={findingsFilter}
                         onStatusFilterChange={setFindingsFilter}

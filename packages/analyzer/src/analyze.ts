@@ -1,5 +1,6 @@
 import { getLexiconEntry, runVagueLexiconPass } from './lexicon.js';
 import { ROLE_PRESETS } from './presets.js';
+import { sanitizePromptInput } from './sanitizer.js';
 import {
   AnalysisResultSchema,
   TO_BE_CONFIRMED,
@@ -477,8 +478,9 @@ export function analyzeBrief(
     unresolvedFields,
   };
 
-  // Pass 5: Strict substring verification over every quote.
+  // Pass 5: Strict substring verification over every quote + prompt-injection report.
   const verification = verifyGrounding(rawText, vagueFlags, extractedItems);
+  const sanitization = sanitizePromptInput(rawText);
 
   return AnalysisResultSchema.parse({
     preset,
@@ -489,6 +491,7 @@ export function analyzeBrief(
     extractedItems,
     briefDraft,
     verification,
+    sanitization,
   });
 }
 

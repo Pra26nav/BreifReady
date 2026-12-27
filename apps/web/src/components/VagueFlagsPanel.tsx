@@ -20,7 +20,7 @@ export function VagueFlagsPanel({
         <CheckCircle2 className="mx-auto mb-2 h-6 w-6 text-confirmed" />
         <p className="text-sm font-medium text-ink">No vague lexicon terms flagged</p>
         <p className="mt-1 text-xs text-ink-subtle">
-          None of the tracked ambiguous words (modern, simple, ASAP, clean, scalable, user-friendly) appeared in this input.
+          None of the tracked ambiguous words (modern, simple, ASAP, quickly, clean, scalable, user-friendly) appeared in this input.
         </p>
       </div>
     );

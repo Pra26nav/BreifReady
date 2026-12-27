@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SanitizationReportSchema } from './sanitizer.js';
 import {
   BriefDraftSchema,
   ExtractedItemSchema,
@@ -68,12 +69,26 @@ export type HallucinationGuardEvent = z.infer<
   typeof HallucinationGuardEventSchema
 >;
 
+export const RejectedClaimSchema = z.object({
+  itemId: z.string().min(1),
+  label: z.string().min(1),
+  category: ItemCategorySchema,
+  originalStatus: ItemStatusSchema,
+  quote: z.string(),
+  startOffset: z.number().int().nullable(),
+  endOffset: z.number().int().nullable(),
+  reason: z.string().min(1),
+});
+export type RejectedClaim = z.infer<typeof RejectedClaimSchema>;
+
 export const GuardReportSchema = z.object({
   enforced: z.literal(true),
   inspectedCount: z.number().int().nonnegative(),
   passedCount: z.number().int().nonnegative(),
   downgradedCount: z.number().int().nonnegative(),
   droppedCount: z.number().int().nonnegative(),
+  hallucinationsCaught: z.number().int().nonnegative().default(0),
+  rejectedClaims: z.array(RejectedClaimSchema).default([]),
   events: z.array(HallucinationGuardEventSchema),
 });
 export type GuardReport = z.infer<typeof GuardReportSchema>;
@@ -125,16 +140,27 @@ export const ReviewPayloadSchema = z
     prioritizedQuestions: z.array(PrioritizedQuestionSchema),
     briefDraft: BriefDraftSchema,
     guardReport: GuardReportSchema,
+    rejectedClaims: z.array(RejectedClaimSchema).default([]),
+    hallucinationsCaught: z.number().int().nonnegative().default(0),
+    sanitization: SanitizationReportSchema.optional(),
     verification: GroundingVerificationSchema,
     modelUsage: ModelUsageSchema,
   })
   .superRefine((payload, ctx) => {
     for (let i = 0; i < payload.confirmedItems.length; i++) {
-      if (payload.confirmedItems[i]?.status !== 'Confirmed') {
+      const item = payload.confirmedItems[i];
+      if (item?.status !== 'Confirmed') {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['confirmedItems', i, 'status'],
           message: 'confirmedItems may only contain items with status "Confirmed".',
+        });
+      }
+      if (!item || item.quote.length === 0 || item.startOffset === null || item.endOffset === null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['confirmedItems', i, 'quote'],
+          message: 'Only verified items with non-empty quotes and exact offsets can be Confirmed.',
         });
       }
     }

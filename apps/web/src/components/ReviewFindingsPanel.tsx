@@ -7,16 +7,18 @@ import {
   HelpCircle,
   LocateFixed,
   MessageSquare,
+  ShieldAlert,
 } from 'lucide-react';
 import {
   computeBriefScores,
   verifyQuoteSubstring,
   type ExtractedItem,
   type ItemStatus,
+  type RejectedClaim,
   type VagueFlag,
 } from '@briefready/analyzer';
 
-export type FindingsStatusFilter = 'all' | ItemStatus | 'vague';
+export type FindingsStatusFilter = 'all' | ItemStatus | 'vague' | 'rejected';
 
 interface ReviewFindingsPanelProps {
   rawText: string;
@@ -24,6 +26,8 @@ interface ReviewFindingsPanelProps {
   unclearItems: ExtractedItem[];
   missingItems: ExtractedItem[];
   vagueFlags: VagueFlag[];
+  rejectedClaims?: RejectedClaim[];
+  hallucinationsCaught?: number;
   selectedKey: string | null;
   statusFilter: FindingsStatusFilter;
   onStatusFilterChange: (next: FindingsStatusFilter) => void;
@@ -86,6 +90,8 @@ export function ReviewFindingsPanel({
   unclearItems,
   missingItems,
   vagueFlags,
+  rejectedClaims = [],
+  hallucinationsCaught,
   selectedKey,
   statusFilter,
   onStatusFilterChange,
@@ -95,6 +101,7 @@ export function ReviewFindingsPanel({
 }: ReviewFindingsPanelProps) {
   const [expandedScores, setExpandedScores] = useState(false);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const caughtCount = hallucinationsCaught ?? rejectedClaims.length;
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -120,12 +127,15 @@ export function ReviewFindingsPanel({
   );
 
   const visibleItems = useMemo(() => {
-    if (statusFilter === 'vague') return [];
+    if (statusFilter === 'vague' || statusFilter === 'rejected') return [];
     if (statusFilter === 'all') return allItems;
     return allItems.filter((item) => item.status === statusFilter);
   }, [allItems, statusFilter]);
 
   const showVague = statusFilter === 'all' || statusFilter === 'vague';
+  const showRejected =
+    (statusFilter === 'all' || statusFilter === 'rejected') &&
+    rejectedClaims.length > 0;
 
   return (
     <div className="space-y-4">
@@ -142,9 +152,18 @@ export function ReviewFindingsPanel({
               { id: 'Confirmed', label: `Confirmed (${confirmedItems.length})` },
               { id: 'Unclear', label: `Unclear (${unclearItems.length})` },
               { id: 'Missing', label: `Missing (${missingItems.length})` },
+              ...(rejectedClaims.length > 0
+                ? ([
+                    {
+                      id: 'rejected',
+                      label: `Rejected (${rejectedClaims.length})`,
+                    },
+                  ] as const)
+                : []),
             ] as const
           ).map((btn) => {
             const active = statusFilter === btn.id;
+            const isRejectedBtn = btn.id === 'rejected';
             return (
               <button
                 key={btn.id}
@@ -153,14 +172,29 @@ export function ReviewFindingsPanel({
                 onClick={() => onStatusFilterChange(btn.id)}
                 className={`rounded-md border px-2.5 py-1 text-xs font-semibold transition-colors ${
                   active
-                    ? 'border-brand bg-brand text-white'
-                    : 'border-border-stone bg-surface text-ink-muted hover:border-border-strong hover:text-ink'
+                    ? isRejectedBtn
+                      ? 'border-missing bg-missing text-white'
+                      : 'border-brand bg-brand text-white'
+                    : isRejectedBtn
+                      ? 'border-missing-border bg-missing-bg text-missing hover:border-missing'
+                      : 'border-border-stone bg-surface text-ink-muted hover:border-border-strong hover:text-ink'
                 }`}
               >
                 {btn.label}
               </button>
             );
           })}
+          <span
+            data-testid="hallucinations-caught-counter"
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono text-[11px] font-semibold ${
+              caughtCount > 0
+                ? 'border-missing-border bg-missing-bg text-missing'
+                : 'border-border-stone bg-well text-ink-muted'
+            }`}
+          >
+            <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+            hallucinationsCaught: {caughtCount}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -394,11 +428,51 @@ export function ReviewFindingsPanel({
         </div>
       )}
 
-      {visibleItems.length === 0 && (!showVague || vagueFlags.length === 0) && (
-        <div className="rounded-lg border border-dashed border-border-strong p-8 text-center text-sm text-ink-subtle">
-          No findings match this filter.
+      {/* Rejected / Unverified Claims */}
+      {showRejected && (
+        <div className="space-y-3" data-testid="rejected-claims-section">
+          {statusFilter === 'all' && (
+            <h3 className="pt-2 font-mono text-[11px] font-semibold uppercase tracking-wider text-missing">
+              Rejected Claims ({rejectedClaims.length})
+            </h3>
+          )}
+          {rejectedClaims.map((claim) => (
+            <div
+              key={`rejected-${claim.itemId}`}
+              className="rounded-lg border border-missing-border bg-missing-bg/50 p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-missing-border bg-missing-bg px-2 py-0.5 text-[11px] font-semibold text-missing">
+                    <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                    Rejected
+                  </span>
+                  <span className="font-mono text-[11px] font-medium text-missing">
+                    {claim.label}
+                  </span>
+                </div>
+                <span className="font-mono text-[11px] text-missing">
+                  {claim.itemId}
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-[12px] font-semibold text-missing">
+                Failed quote: &ldquo;{claim.quote}&rdquo;
+              </p>
+              <p className="mt-1 text-[13px] leading-relaxed text-missing">
+                {claim.reason}
+              </p>
+            </div>
+          ))}
         </div>
       )}
+
+      {visibleItems.length === 0 &&
+        (!showVague || vagueFlags.length === 0) &&
+        !showRejected && (
+          <div className="rounded-lg border border-dashed border-border-strong p-8 text-center text-sm text-ink-subtle">
+            No findings match this filter.
+          </div>
+        )}
     </div>
   );
 }

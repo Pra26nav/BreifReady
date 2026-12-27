@@ -35,6 +35,7 @@ export {
   QuestionPrioritySchema,
   QuestionSourceSchema,
   PrioritizedQuestionSchema,
+  RejectedClaimSchema,
   GuardActionSchema,
   HallucinationGuardEventSchema,
   GuardReportSchema,
@@ -46,6 +47,7 @@ export {
   type QuestionPriority,
   type QuestionSource,
   type PrioritizedQuestion,
+  type RejectedClaim,
   type GuardAction,
   type HallucinationGuardEvent,
   type GuardReport,
@@ -54,6 +56,15 @@ export {
   type ExtractRequest,
   type ReviewPayload,
 } from './reviewSchemas.js';
+
+export {
+  PROMPT_INJECTION_NEUTRALIZED_FLAG,
+  NeutralizedInjectionSchema,
+  SanitizationReportSchema,
+  sanitizePromptInput,
+  type NeutralizedInjection,
+  type SanitizationReport,
+} from './sanitizer.js';
 
 export {
   ROLE_PRESETS,
@@ -71,7 +82,13 @@ export {
   type LexiconEntry,
 } from './lexicon.js';
 
-export { verifyQuoteSubstring, verifyGrounding } from './verify.js';
+export {
+  verifyQuoteSubstring,
+  normalizeForSubstringCheck,
+  verifyQuoteAgainstRawRequest,
+  verifyGrounding,
+  type QuoteVerificationCheck,
+} from './verify.js';
 
 export {
   ENGINE_VERSION,

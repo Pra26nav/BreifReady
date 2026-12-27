@@ -2,6 +2,7 @@ import {
   AnalyzeRequestSchema,
   ENGINE_VERSION,
   ExtractRequestSchema,
+  PROMPT_INJECTION_NEUTRALIZED_FLAG,
   ROLE_PRESET_LIST,
   ReingestRequestSchema,
   analyzeBrief,
@@ -75,6 +76,23 @@ export function createApp() {
             : 'No live LLM API key configured (LLM_API_KEY not set); using deterministic fallback extractor.',
         },
       );
+      if (payload.sanitization?.prompt_injection_neutralized) {
+        console.warn(
+          JSON.stringify({
+            event: PROMPT_INJECTION_NEUTRALIZED_FLAG,
+            route: '/api/extract',
+            neutralizedCount: payload.sanitization.neutralizedCount,
+            flags: payload.sanitization.flags,
+          }),
+        );
+        res.setHeader('X-Prompt-Injection-Neutralized', 'true');
+      }
+      if (payload.hallucinationsCaught > 0) {
+        res.setHeader(
+          'X-Hallucinations-Caught',
+          String(payload.hallucinationsCaught),
+        );
+      }
       res.json(payload);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Extraction failed.';
@@ -119,6 +137,17 @@ export function createApp() {
 
     const { rawText, preset } = parsed.data;
     const result = analyzeBrief(rawText, preset);
+    if (result.sanitization?.prompt_injection_neutralized) {
+      console.warn(
+        JSON.stringify({
+          event: PROMPT_INJECTION_NEUTRALIZED_FLAG,
+          route: '/api/analyze',
+          neutralizedCount: result.sanitization.neutralizedCount,
+          flags: result.sanitization.flags,
+        }),
+      );
+      res.setHeader('X-Prompt-Injection-Neutralized', 'true');
+    }
     res.json(result);
   });
 

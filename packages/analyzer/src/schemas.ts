@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SanitizationReportSchema } from './sanitizer.js';
 
 /**
  * Literal placeholder used whenever a BriefDraft field is not grounded in the raw input.
@@ -195,6 +196,7 @@ export const AnalysisResultSchema = z.object({
   extractedItems: z.array(ExtractedItemSchema),
   briefDraft: BriefDraftSchema,
   verification: GroundingVerificationSchema,
+  sanitization: SanitizationReportSchema.optional(),
 });
 export type AnalysisResult = z.infer<typeof AnalysisResultSchema>;
 

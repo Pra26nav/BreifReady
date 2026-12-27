@@ -44,6 +44,72 @@ export function verifyQuoteSubstring(
 }
 
 /**
+ * Case-sensitive whitespace/quote normalizer used when checking whether a
+ * claim's quote appears in `rawRequest` after harmless whitespace drift.
+ */
+export function normalizeForSubstringCheck(value: string): string {
+  return value
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export type QuoteVerificationCheck =
+  | { ok: true; mode: 'exact' }
+  | { ok: false; mode: 'case_mismatch' | 'normalized_only' | 'not_found'; reason: string };
+
+/**
+ * Runs a strict case-sensitive span check first, then a case-sensitive
+ * normalized substring check against the untouched `rawRequest`.
+ *
+ * Only `mode: 'exact'` qualifies an item to be `Confirmed`.
+ */
+export function verifyQuoteAgainstRawRequest(
+  rawRequest: string,
+  quote: string,
+  startOffset: number | null,
+  endOffset: number | null,
+): QuoteVerificationCheck {
+  const exact = verifyQuoteSubstring(rawRequest, quote, startOffset, endOffset);
+  if (exact.ok) {
+    return { ok: true, mode: 'exact' };
+  }
+
+  if (quote.length === 0) {
+    return { ok: false, mode: 'not_found', reason: exact.reason };
+  }
+
+  const normalizedRaw = normalizeForSubstringCheck(rawRequest);
+  const normalizedQuote = normalizeForSubstringCheck(quote);
+
+  if (normalizedQuote.length > 0 && normalizedRaw.includes(normalizedQuote)) {
+    return {
+      ok: false,
+      mode: 'normalized_only',
+      reason: `Claim failed exact substring verification (${exact.reason}); matched only after whitespace/quote normalization.`,
+    };
+  }
+
+  if (
+    normalizedQuote.length > 0 &&
+    normalizedRaw.toLowerCase().includes(normalizedQuote.toLowerCase())
+  ) {
+    return {
+      ok: false,
+      mode: 'case_mismatch',
+      reason: `Claim failed case-sensitive substring verification against rawRequest: "${quote}" does not match exact casing.`,
+    };
+  }
+
+  return {
+    ok: false,
+    mode: 'not_found',
+    reason: `Claim quote not found in untouched rawRequest (${exact.reason}).`,
+  };
+}
+
+/**
  * Verifies every VagueFlag and every non-Missing ExtractedItem quote exists verbatim
  * at its exact reported character offsets in `rawText`.
  */

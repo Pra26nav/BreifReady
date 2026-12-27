@@ -47,6 +47,15 @@ export const VAGUE_LEXICON: LexiconEntry[] = [
     core: true,
   },
   {
+    term: 'quickly',
+    pattern: /\bquickly\b/gi,
+    whyRisky:
+      'Unbounded speed or timeline promise without a target duration, latency budget, or calendar date. Leads to mismatched delivery expectations.',
+    clarifyingQuestion:
+      'What exact calendar date or measurable speed target replaces "quickly"?',
+    core: true,
+  },
+  {
     term: 'clean',
     pattern: /\bclean\b/gi,
     whyRisky:
