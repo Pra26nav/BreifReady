@@ -11,6 +11,7 @@ import {
   Eraser,
   Lock,
   MailPlus,
+  PanelLeft,
   Play,
   WifiOff,
 } from 'lucide-react';
@@ -96,6 +97,15 @@ import {
   type Organization,
   type WorkspaceStore,
 } from './lib/organizations';
+import { Sidebar } from './components/Sidebar';
+import { ProjectDetailsPage } from './components/ProjectDetailsPage';
+import {
+  SEED_PROJECTS,
+  buildProjectPath,
+  getProjectById,
+  parseProjectIdFromPath,
+  type ProjectRecord,
+} from './lib/projectsStore';
 import { BreadcrumbSwitchers } from './components/BreadcrumbSwitchers';
 import { WorkspaceHub } from './components/WorkspaceHub';
 import { CreateOrgModal } from './components/CreateOrgModal';
@@ -147,6 +157,59 @@ export default function App() {
     loadWorkspaceStore(),
   );
   const [activeView, setActiveView] = useState<'workspace' | 'hub'>('workspace');
+  const [routeProjectId, setRouteProjectId] = useState<string | null>(() =>
+    typeof window !== 'undefined'
+      ? parseProjectIdFromPath(window.location.pathname)
+      : null,
+  );
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('briefready.sidebarCollapsed.v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
+  const [projectsList] = useState<ProjectRecord[]>(SEED_PROJECTS);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRouteProjectId(parseProjectIdFromPath(window.location.pathname));
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const toggleSidebarCollapse = useCallback(() => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(
+          'briefready.sidebarCollapsed.v1',
+          next ? '1' : '0',
+        );
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }, []);
+
+  const navigateToHome = useCallback((view: 'workspace' | 'hub') => {
+    setRouteProjectId(null);
+    setActiveView(view);
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+      window.history.pushState(null, '', '/');
+    }
+  }, []);
+
+  const navigateToProject = useCallback((projectId: string) => {
+    setRouteProjectId(projectId);
+    const nextPath = buildProjectPath(projectId);
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+  }, []);
   const [createOrgModalOpen, setCreateOrgModalOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
@@ -1151,10 +1214,96 @@ export default function App() {
       payload.missingItems.length +
       mergedVagueFlags.length
     : 0;
+  const handleOpenProjectInReview = (project: ProjectRecord) => {
+    navigateToHome('workspace');
+    if (project.linkedBriefId) {
+      const existing = workspaceStore.briefs.find(
+        (b) => b.id === project.linkedBriefId,
+      );
+      if (existing) {
+        handleOpenBrief(existing.id);
+        showToast(`Opened "${project.name}" in BriefReady Review.`);
+        return;
+      }
+    }
+
+    const seededText =
+      project.summary && project.summary !== 'To be confirmed'
+        ? `Project: ${project.name}\n\n${project.summary}${
+            project.budget !== 'To be confirmed'
+              ? `\nBudget: ${project.budget}`
+              : ''
+          }${
+            project.deadline !== 'To be confirmed'
+              ? `\nDeadline: ${project.deadline}`
+              : ''
+          }${
+            project.techStack.length > 0
+              ? `\nStack: ${project.techStack.join(', ')}`
+              : ''
+          }${
+            project.contentOwner !== 'To be confirmed'
+              ? `\nContent owner: ${project.contentOwner}`
+              : ''
+          }`
+        : '';
+
+    const newBrief: BriefRecord = {
+      id: `brief-proj-${project.id}`,
+      orgId: activeOrg.id,
+      title: project.name,
+      revisionNumber: 0,
+      preset: project.preset,
+      sourceText: seededText,
+      senderMeta: `From ${project.client}`,
+      updatedAt: new Date().toISOString(),
+      verifiedCount: 0,
+      checkedCount: 0,
+      missingCount: 0,
+      unclearCount: 0,
+      confirmedCount: 0,
+      sampleId: null,
+    };
+
+    updateStore((prev) => ({
+      ...prev,
+      briefs: [
+        newBrief,
+        ...prev.briefs.filter((b) => b.id !== newBrief.id),
+      ],
+      activeBriefId: newBrief.id,
+    }));
+    setPreset(newBrief.preset);
+    setActiveSampleId(null);
+    setRawRequest(seededText);
+    setAnalyzedText(seededText);
+    setRightTab('findings');
+
+    if (seededText.trim()) {
+      void executeExtraction(seededText, newBrief.preset, {
+        preserveEdits: false,
+        auditSource: 'initial_extract',
+        auditLabel: `Opened ${project.name}`,
+        targetBriefId: newBrief.id,
+        toastOnDone: `Opened "${project.name}" in BriefReady Review.`,
+      });
+    } else {
+      setPayload(null);
+      setEditedTitle(project.name);
+      setEditedSummary('To be confirmed');
+      setEditedScopeItems([]);
+      setEditedDeliverables([]);
+      setEditedQuestions([]);
+      setLeftView('edit');
+      showToast(`Opened "${project.name}" — paste a client request to start review.`);
+    }
+  };
+
+  const activeDetailsProject = getProjectById(routeProjectId, projectsList);
   const manualEditCount = countManualEdits(manualEdits);
 
   return (
-    <div className="min-h-screen bg-paper text-ink">
+    <div className="flex min-h-screen bg-paper text-ink">
       <a
         href="#main-workspace"
         className="sr-only-focusable fixed top-2 left-2 z-50 rounded-md bg-brand px-3 py-2 text-xs font-semibold text-white"
@@ -1162,27 +1311,79 @@ export default function App() {
         Skip to audit workspace
       </a>
 
+      <Sidebar
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={toggleSidebarCollapse}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+        user={authUser}
+        activeOrg={activeOrg}
+        projects={projectsList}
+        activeProjectId={routeProjectId}
+        activeRoute={
+          routeProjectId !== null
+            ? 'project_details'
+            : activeView === 'hub'
+              ? 'hub'
+              : 'workspace'
+        }
+        onSelectProject={navigateToProject}
+        onGoWorkspace={() => navigateToHome('workspace')}
+        onGoHub={() => navigateToHome('hub')}
+        onOpenSettings={() => {
+          setSettingsTab('general');
+          setSettingsOpen(true);
+        }}
+        onSignIn={() => {
+          setPendingAction(null);
+          setAuthModalOpen(true);
+        }}
+        onSignOut={handleSignOut}
+      />
+
+      <div className="flex min-w-0 flex-1 flex-col">
       {/* Top Two-Tier Editorial Header */}
       <header className="sticky top-0 z-20 bg-surface">
-        {/* Row 1: Interactive Breadcrumb Switchers / Preset Switcher / Re-Ingest Reply */}
+        {/* Row 1: Mobile Menu / Interactive Breadcrumb Switchers / Preset Switcher / Re-Ingest Reply */}
         <div className="border-b border-border-stone">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-            <BreadcrumbSwitchers
-              organizations={workspaceStore.organizations}
-              activeOrg={activeOrg}
-              orgBriefs={orgBriefs}
-              activeBrief={activeBrief}
-              activeView={activeView}
-              onOpenHub={() => setActiveView('hub')}
-              onSelectOrg={handleSelectOrg}
-              onOpenCreateOrg={() => setCreateOrgModalOpen(true)}
-              onSelectBrief={handleOpenBrief}
-              onCreateBrief={handleCreateBrief}
-              onOpenAudit={() => {
-                setActiveView('workspace');
-                setRightTab('audit');
-              }}
-            />
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="Open navigation sidebar"
+                aria-expanded={mobileSidebarOpen}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border-stone bg-well text-ink hover:border-brand hover:text-brand lg:hidden"
+              >
+                <PanelLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <BreadcrumbSwitchers
+                organizations={workspaceStore.organizations}
+                activeOrg={activeOrg}
+                orgBriefs={orgBriefs}
+                activeBrief={activeBrief}
+                activeView={routeProjectId !== null ? 'hub' : activeView}
+                onOpenHub={() => navigateToHome('hub')}
+                onSelectOrg={(orgId) => {
+                  if (routeProjectId !== null) navigateToHome('workspace');
+                  handleSelectOrg(orgId);
+                }}
+                onOpenCreateOrg={() => setCreateOrgModalOpen(true)}
+                onSelectBrief={(briefId) => {
+                  navigateToHome('workspace');
+                  handleOpenBrief(briefId);
+                }}
+                onCreateBrief={() => {
+                  navigateToHome('workspace');
+                  handleCreateBrief();
+                }}
+                onOpenAudit={() => {
+                  navigateToHome('workspace');
+                  setRightTab('audit');
+                }}
+              />
+            </div>
 
             <div className="flex flex-wrap items-center gap-2">
               {activeView === 'workspace' && (
@@ -1388,8 +1589,16 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content: Empty Org Onboarding, Workspace Hub, OR Audit Workspace */}
-      {orgBriefs.length === 0 ? (
+      {/* Main Content: Project Details Page, Empty Org Onboarding, Workspace Hub, OR Audit Workspace */}
+      {routeProjectId !== null ? (
+        <main id="main-workspace" className="flex-1">
+          <ProjectDetailsPage
+            project={activeDetailsProject}
+            onBackToWorkspace={() => navigateToHome('workspace')}
+            onOpenInReview={handleOpenProjectInReview}
+          />
+        </main>
+      ) : orgBriefs.length === 0 ? (
         <main id="main-workspace">
           <EmptyOrgState
             activeOrg={activeOrg}
@@ -1985,7 +2194,7 @@ export default function App() {
       />
 
       <FirstBriefTour
-        open={tourOpen && activeView === 'workspace' && orgBriefs.length > 0 && !authModalOpen && !createOrgModalOpen && !settingsOpen && !isReplyDrawerOpen}
+        open={routeProjectId === null && tourOpen && activeView === 'workspace' && orgBriefs.length > 0 && !authModalOpen && !createOrgModalOpen && !settingsOpen && !isReplyDrawerOpen}
         step={tourStep}
         onStepChange={handleTourStepChange}
         onSkip={dismissTour}
@@ -2022,6 +2231,7 @@ export default function App() {
       />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
+      </div>
     </div>
   );
 }
