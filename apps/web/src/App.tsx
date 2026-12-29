@@ -8,14 +8,12 @@ import {
 import {
   Bookmark,
   Bot,
-  CheckCircle2,
   Eraser,
   Lock,
   MailPlus,
   MessageSquare,
   PanelLeft,
   Play,
-  WifiOff,
   X,
 } from 'lucide-react';
 import {
@@ -37,16 +35,11 @@ import {
   loadSimulateApiOff,
   runExtraction,
   runReingest,
-  runSelfCheck,
-  saveSimulateApiOff,
-  type ExecutionMode,
-  type TransportMode,
 } from './lib/api';
 import {
   clearAuthUser,
   loadAuthUser,
   loadDefaultPreset,
-  loadSavedBriefs,
   saveAuthUser,
   saveBriefSnapshot,
   saveDefaultPreset,
@@ -409,13 +402,9 @@ export default function App() {
 
   const initialSample = SAMPLE_REQUESTS[0]!;
   const [authUser, setAuthUser] = useState<AuthUser | null>(() => loadAuthUser());
-  const [savedBriefs, setSavedBriefs] = useState<SavedBriefSnapshot[]>(() =>
-    loadSavedBriefs(),
-  );
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
   const [pendingAction, setPendingAction] = useState<GatedAction | null>(null);
   const [shareMenuOpen, setShareMenuOpen] = useState<boolean>(false);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
 
   const [preset, setPreset] = useState<RolePreset>(
     () =>
@@ -452,14 +441,7 @@ export default function App() {
   const [manualEdits, setManualEdits] = useState<ManualEditsTracker>(EMPTY_EDITS);
   const manualEditsRef = useRef<ManualEditsTracker>(EMPTY_EDITS);
 
-  const [transport, setTransport] = useState<TransportMode>('local');
-  const [simulateApiOff, setSimulateApiOff] = useState<boolean>(() =>
-    loadSimulateApiOff(),
-  );
-  const [executionMode, setExecutionMode] = useState<ExecutionMode>(() =>
-    loadSimulateApiOff() ? 'OFFLINE_RULE_MODE' : 'LIVE_API',
-  );
-  const [offlineReason, setOfflineReason] = useState<string | null>(null);
+  const [simulateApiOff] = useState<boolean>(() => loadSimulateApiOff());
   const [isExtracting, setIsExtracting] = useState<boolean>(false);
   const [leftView, setLeftView] = useState<LeftView>('highlights');
   const [rightTab, setRightTab] = useState<RightTab>('findings');
@@ -566,9 +548,6 @@ export default function App() {
         );
         setPayload(response.payload);
         setAnalyzedText(text);
-        setTransport(response.transport);
-        setExecutionMode(response.mode);
-        setOfflineReason(response.fallbackReason);
         setLeftView('highlights');
 
         if (!preserveRevision) {
@@ -726,36 +705,6 @@ export default function App() {
     setLeftView('edit');
   };
 
-  const handleToggleSimulateApiOff = useCallback(() => {
-    setSimulateApiOff((prev) => {
-      const next = !prev;
-      saveSimulateApiOff(next);
-      setExecutionMode(next ? 'OFFLINE_RULE_MODE' : 'LIVE_API');
-      if (next) {
-        setTransport('local');
-        setOfflineReason(
-          'Simulate API Off enabled — running deterministic rule-based analyzer offline.',
-        );
-      } else {
-        setOfflineReason(null);
-      }
-      return next;
-    });
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void runSelfCheck({ simulateApiOff }).then((check) => {
-      if (cancelled) return;
-      setExecutionMode(check.mode);
-      setTransport(check.transport);
-      setOfflineReason(check.reason);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [simulateApiOff]);
-
   const handleMergeClientReply = async (replyText: string) => {
     if (!payload) return;
     const nextReplyNum = replyCount + 1;
@@ -781,9 +730,6 @@ export default function App() {
       setAnalyzedText(response.result.combinedSourceText);
       setRawRequest(response.result.combinedSourceText);
       setReplyCount(nextReplyNum);
-      setTransport(response.transport);
-      setExecutionMode(response.mode);
-      setOfflineReason(response.fallbackReason);
       setIsReplyDrawerOpen(false);
       setLeftView('highlights');
 
@@ -974,9 +920,7 @@ export default function App() {
       deliverablesCount: editedDeliverables.length,
       questionsCount: editedQuestions.length,
     };
-    const nextSaved = saveBriefSnapshot(snapshot);
-    setSavedBriefs(nextSaved);
-    setLastSavedAt(savedAt);
+    saveBriefSnapshot(snapshot);
     showToast(`Saved "${snapshot.title}" (${snapshot.revision}) locally.`);
   }, [
     activeSampleId,
@@ -1835,107 +1779,6 @@ export default function App() {
                 }}
                 onSignOut={handleSignOut}
               />
-            </div>
-          </div>
-        </div>
-
-        {/* Row 2: Honest Grounding & Audit Sub-Strip */}
-        <div className="border-b border-border-stone bg-[#faf9f5]">
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-1.5 text-[11.5px] sm:px-6">
-            <div className="flex flex-wrap items-center gap-1.5 text-ink-muted">
-              <span
-                data-testid="api-mode-pill"
-                title={
-                  offlineReason ??
-                  'Connected to Express API with deterministic rule-based backup'
-                }
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-semibold ${
-                  executionMode === 'LIVE_API'
-                    ? 'border-confirmed-border bg-confirmed-bg text-confirmed'
-                    : 'border-unclear-border bg-unclear-bg text-unclear'
-                }`}
-              >
-                {executionMode === 'LIVE_API' ? (
-                  <span
-                    className="inline-block h-1.5 w-1.5 rounded-full bg-[#2f6b26]"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <WifiOff className="h-3 w-3" aria-hidden="true" />
-                )}
-                {executionMode}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>
-                {transport === 'api' && executionMode === 'LIVE_API'
-                  ? 'Express API · Deterministic extraction'
-                  : 'Rule-assisted deterministic extraction'}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>Every claim is quote-anchored</span>
-              <span aria-hidden="true">·</span>
-              <span>
-                Unsettled specs default to{' '}
-                <strong className="font-semibold text-ink">
-                  To be confirmed
-                </strong>
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 text-ink">
-                <Lock className="h-3 w-3 text-confirmed" aria-hidden="true" />
-                Client messages stay scoped to your selected workspace
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-ink-muted">
-              <button
-                type="button"
-                role="switch"
-                aria-checked={simulateApiOff}
-                data-testid="simulate-api-off-toggle"
-                onClick={handleToggleSimulateApiOff}
-                title="Toggle offline demo mode to force deterministic rule-based execution"
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-sans text-[11px] font-semibold transition-colors ${
-                  simulateApiOff
-                    ? 'border-unclear bg-unclear text-white'
-                    : 'border-border-strong bg-surface text-ink-muted hover:border-unclear hover:text-unclear'
-                }`}
-              >
-                <WifiOff className="h-3 w-3" aria-hidden="true" />
-                Simulate API Off: {simulateApiOff ? 'ON' : 'OFF'}
-              </button>
-              <span>mode: {preset}</span>
-              <button
-                type="button"
-                onClick={() => setRightTab('audit')}
-                className="hover:text-brand hover:underline"
-              >
-                audit_entries: {auditLog.length}
-              </button>
-              {lastSavedAt && (
-                <span className="text-confirmed">
-                  saved ({savedBriefs.length})
-                </span>
-              )}
-              {payload && (
-                <span className="inline-flex items-center gap-1 text-confirmed">
-                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                  {payload.verification.validCount}/
-                  {payload.verification.checkedCount} verified
-                </span>
-              )}
-              {!authUser && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPendingAction(null);
-                    setAuthModalOpen(true);
-                  }}
-                  className="font-sans font-semibold text-brand hover:underline"
-                >
-                  Sign in
-                </button>
-              )}
             </div>
           </div>
         </div>
