@@ -14,18 +14,19 @@ describe('auth helpers', () => {
     expect(deriveDisplayName('maya-patel@example.com')).toBe('Maya Patel');
   });
 
-  it('creates the exact Demo User profile for Michael Johnson / Acme Studio (Owner)', () => {
+  it('creates the exact Demo User profile for Pranav Sharma / Acme Studio (Owner)', () => {
     const demo = createDemoAuthUser();
-    expect(demo.displayName).toBe('Michael Johnson');
-    expect(demo.email).toBe('abc.gmail.com');
+    expect(demo.displayName).toBe('Pranav Sharma');
+    expect(demo.identifier).toBe('USR-PRANAV-046');
+    expect(demo.email).toBe('24sharmap_2@rbunagpur.in');
     expect(demo.orgName).toBe('Acme Studio');
     expect(demo.orgRoleLabel).toBe('Owner');
     expect(demo.onboardingComplete).toBe(true);
     expect(DEMO_USER_PROFILE.orgId).toBe('org-acme');
   });
 
-  it('accepts standard emails and the exact demo identifier abc.gmail.com', () => {
-    expect(isValidAuthEmail('abc.gmail.com')).toBe(true);
+  it('accepts standard emails and the exact demo email 24sharmap_2@rbunagpur.in', () => {
+    expect(isValidAuthEmail('24sharmap_2@rbunagpur.in')).toBe(true);
     expect(isValidAuthEmail('maya@acmestudio.example')).toBe(true);
     expect(isValidAuthEmail('')).toBe(false);
     expect(isValidAuthEmail('not-an-email')).toBe(false);

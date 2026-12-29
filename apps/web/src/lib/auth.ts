@@ -1,6 +1,12 @@
 import type { RolePreset } from '@briefready/analyzer';
 
-export type AuthProvider = 'email' | 'magic_link' | 'google' | 'github';
+export type AuthProvider =
+  | 'email'
+  | 'magic_link'
+  | 'google'
+  | 'meta'
+  | 'microsoft'
+  | 'github';
 
 export type UserRole = 'designer' | 'developer' | 'agency_pm' | 'founder';
 
@@ -26,6 +32,7 @@ export type GatedAction =
 
 export interface AuthUser {
   id: string;
+  identifier?: string;
   email: string;
   displayName: string;
   provider: AuthProvider;
@@ -38,20 +45,22 @@ export interface AuthUser {
 }
 
 export const DEMO_USER_PROFILE = {
-  id: 'user-demo-michael-johnson',
-  displayName: 'Michael Johnson',
-  email: 'abc.gmail.com',
+  id: 'user-demo-pranav-sharma',
+  identifier: 'USR-PRANAV-046',
+  displayName: 'Pranav Sharma',
+  email: '24sharmap_2@rbunagpur.in',
   passcode: 'briefready-demo',
   orgId: 'org-acme',
   orgName: 'Acme Studio',
   orgRoleLabel: 'Owner' as const,
-  role: 'agency_pm' as UserRole,
+  role: 'developer' as UserRole,
   defaultPreset: 'web_app' as RolePreset,
 };
 
 export function createDemoAuthUser(): AuthUser {
   return {
     id: DEMO_USER_PROFILE.id,
+    identifier: DEMO_USER_PROFILE.identifier,
     email: DEMO_USER_PROFILE.email,
     displayName: DEMO_USER_PROFILE.displayName,
     provider: 'email',
@@ -66,7 +75,7 @@ export function createDemoAuthUser(): AuthUser {
 
 /**
  * Validates standard email addresses and explicitly accepts the configured demo
- * identifier (`abc.gmail.com`) so users can sign in with it manually or via the button.
+ * identifier (`24sharmap_2@rbunagpur.in`).
  */
 export function isValidAuthEmail(value: string): boolean {
   const trimmed = value.trim();

@@ -8,8 +8,10 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Compass,
   FileText,
   FolderGit2,
+  GraduationCap,
   LayoutGrid,
   LogIn,
   LogOut,
@@ -17,9 +19,11 @@ import {
   PanelLeftOpen,
   Settings,
   User,
+  UserPen,
   X,
 } from 'lucide-react';
 import type { AuthUser } from '../lib/auth';
+import type { UserProfile } from '../lib/onboardingStore';
 import type { Organization } from '../lib/organizations';
 import type { ProjectRecord, ProjectStatus } from '../lib/projectsStore';
 
@@ -29,13 +33,22 @@ interface SidebarProps {
   mobileOpen: boolean;
   onCloseMobile: () => void;
   user: AuthUser | null;
+  userProfile?: UserProfile;
   activeOrg: Organization;
   projects: ProjectRecord[];
   activeProjectId: string | null;
-  activeRoute: 'workspace' | 'hub' | 'project_details';
+  activeRoute:
+    | 'workspace'
+    | 'hub'
+    | 'project_details'
+    | 'projects_feed'
+    | 'onboarding_profile'
+    | 'onboarding_tech_stack';
   onSelectProject: (projectId: string) => void;
   onGoWorkspace: () => void;
   onGoHub: () => void;
+  onGoProjectsFeed?: () => void;
+  onEditProfile?: () => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -89,6 +102,7 @@ function SidebarContent({
   showMobileClose,
   onCloseMobile,
   user,
+  userProfile,
   activeOrg,
   projects,
   activeProjectId,
@@ -96,6 +110,8 @@ function SidebarContent({
   onSelectProject,
   onGoWorkspace,
   onGoHub,
+  onGoProjectsFeed,
+  onEditProfile,
   onOpenSettings,
   onSignIn,
   onSignOut,
@@ -255,8 +271,37 @@ function SidebarContent({
                 <Building2 className="h-3 w-3" aria-hidden="true" />
                 {activeOrg.name}
               </span>
+              {userProfile?.qualification && (
+                <span className="inline-flex items-center gap-1 rounded border border-confirmed-border/70 bg-confirmed-bg px-1.5 py-0.5 font-mono text-confirmed">
+                  <GraduationCap className="h-3 w-3" aria-hidden="true" />
+                  {userProfile.qualification}
+                </span>
+              )}
+              {userProfile?.resume && (
+                <span
+                  className="inline-flex max-w-full items-center gap-1 truncate rounded border border-[#c4d0da] bg-[#eef2f5] px-1.5 py-0.5 font-mono text-[#2F4858]"
+                  title={userProfile.resume.fileName}
+                >
+                  <FileText className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{userProfile.resume.fileName}</span>
+                </span>
+              )}
             </div>
             <div className="flex flex-col gap-1 border-t border-border-stone pt-2">
+              {onEditProfile && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen(false);
+                    onEditProfile();
+                    if (showMobileClose) onCloseMobile();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs font-medium text-ink hover:bg-well"
+                >
+                  <UserPen className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+                  {userProfile?.isComplete ? 'Edit Profile' : 'Complete Profile'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -747,6 +792,28 @@ function SidebarContent({
           <LayoutGrid className="h-4 w-4 shrink-0" aria-hidden="true" />
           {!collapsed && <span className="truncate">Workspace Hub</span>}
         </button>
+
+        {onGoProjectsFeed && (
+          <button
+            type="button"
+            onClick={() => {
+              onGoProjectsFeed();
+              if (showMobileClose) onCloseMobile();
+            }}
+            aria-current={activeRoute === 'projects_feed' ? 'page' : undefined}
+            title="Discover Projects"
+            className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors ${
+              collapsed ? 'justify-center' : ''
+            } ${
+              activeRoute === 'projects_feed'
+                ? 'bg-brand-soft text-brand'
+                : 'text-ink-muted hover:bg-well hover:text-ink'
+            }`}
+          >
+            <Compass className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {!collapsed && <span className="truncate">Discover Projects</span>}
+          </button>
+        )}
       </div>
     </div>
   );

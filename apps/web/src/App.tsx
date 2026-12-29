@@ -99,6 +99,18 @@ import {
   type ChatMessage,
   type ChatStore,
 } from './lib/chatStore';
+import { OnboardingProfilePage } from './components/OnboardingProfilePage';
+import { OnboardingTechStackPage } from './components/OnboardingTechStackPage';
+import { ProjectsFeedPage } from './components/ProjectsFeedPage';
+import {
+  collectUniqueTechStacks,
+  loadOnboardingStore,
+  parseAppRoute,
+  saveOnboardingStore,
+  type AppRoute,
+  type OnboardingStore,
+  type UserProfile,
+} from './lib/onboardingStore';
 import { Sidebar } from './components/Sidebar';
 import { ProjectDetailsPage } from './components/ProjectDetailsPage';
 import {
@@ -165,10 +177,40 @@ export default function App() {
     loadWorkspaceStore(),
   );
   const [activeView, setActiveView] = useState<'workspace' | 'hub'>('workspace');
-  const [routeProjectId, setRouteProjectId] = useState<string | null>(() =>
+  const [onboardingStore, setOnboardingStore] = useState<OnboardingStore>(() =>
+    loadOnboardingStore(),
+  );
+  const [appRoute, setAppRoute] = useState<AppRoute>(() =>
     typeof window !== 'undefined'
-      ? parseProjectIdFromPath(window.location.pathname)
-      : null,
+      ? parseAppRoute(window.location.pathname)
+      : { kind: 'workspace' },
+  );
+  const routeProjectId =
+    appRoute.kind === 'project_details' ? appRoute.projectId : null;
+  const setRouteProjectId = useCallback((projectId: string | null) => {
+    setAppRoute(
+      projectId !== null
+        ? { kind: 'project_details', projectId }
+        : { kind: 'workspace' },
+    );
+  }, []);
+
+  const navigateToPath = useCallback((nextPath: string, nextRoute: AppRoute) => {
+    setAppRoute(nextRoute);
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+    }
+  }, []);
+
+  const updateOnboarding = useCallback(
+    (updater: (prev: OnboardingStore) => OnboardingStore) => {
+      setOnboardingStore((prev) => {
+        const next = updater(prev);
+        saveOnboardingStore(next);
+        return next;
+      });
+    },
+    [],
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -242,7 +284,7 @@ export default function App() {
 
   useEffect(() => {
     const onPopState = () => {
-      setRouteProjectId(parseProjectIdFromPath(window.location.pathname));
+      setAppRoute(parseAppRoute(window.location.pathname));
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -263,21 +305,23 @@ export default function App() {
     });
   }, []);
 
-  const navigateToHome = useCallback((view: 'workspace' | 'hub') => {
-    setRouteProjectId(null);
-    setActiveView(view);
-    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
-      window.history.pushState(null, '', '/');
-    }
-  }, []);
+  const navigateToHome = useCallback(
+    (view: 'workspace' | 'hub') => {
+      setActiveView(view);
+      navigateToPath('/', { kind: 'workspace' });
+    },
+    [navigateToPath],
+  );
 
-  const navigateToProject = useCallback((projectId: string) => {
-    setRouteProjectId(projectId);
-    const nextPath = buildProjectPath(projectId);
-    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
-      window.history.pushState(null, '', nextPath);
-    }
-  }, []);
+  const navigateToProject = useCallback(
+    (projectId: string) => {
+      navigateToPath(buildProjectPath(projectId), {
+        kind: 'project_details',
+        projectId,
+      });
+    },
+    [navigateToPath],
+  );
   const [createOrgModalOpen, setCreateOrgModalOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general');
@@ -1303,8 +1347,65 @@ export default function App() {
         handleOpenBrief(targetBrief.id);
       }
     }
+
+    const oauthProviderLabel =
+      user.provider === 'google'
+        ? 'Google'
+        : user.provider === 'meta'
+          ? 'Meta'
+          : user.provider === 'microsoft'
+            ? 'Microsoft'
+            : null;
+
+    // Step 1 redirect for newly signed-in users whose profile is incomplete.
+    if (!onboardingStore.profile.isComplete && !onboardingStore.profile.skipped) {
+      navigateToPath('/onboarding/profile', { kind: 'onboarding_profile' });
+      showToast(
+        oauthProviderLabel
+          ? `Simulated ${oauthProviderLabel} OAuth sign-in successful — complete your profile setup.`
+          : `Welcome, ${user.displayName}! Complete your quick profile setup.`,
+      );
+      return;
+    }
+
     showToast(
-      `Signed in as ${user.displayName}${user.orgName ? ` (${user.orgName})` : ''}.`,
+      oauthProviderLabel
+        ? `Simulated ${oauthProviderLabel} OAuth sign-in successful as ${user.displayName}.`
+        : `Signed in as ${user.displayName}${user.orgName ? ` (${user.orgName})` : ''}.`,
+    );
+  };
+
+  const handleSaveProfileStep1 = (
+    nextProfile: UserProfile,
+    detectedStacks: string[],
+  ) => {
+    updateOnboarding((prev) => ({
+      profile: nextProfile,
+      selectedTechStacks:
+        detectedStacks.length > 0 ? detectedStacks : prev.selectedTechStacks,
+    }));
+    navigateToPath('/onboarding/tech-stack', { kind: 'onboarding_tech_stack' });
+    showToast('Profile saved. Now pick the tech stacks you want to work with.');
+  };
+
+  const handleSkipProfileStep1 = () => {
+    updateOnboarding((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, skipped: true },
+    }));
+    navigateToPath('/onboarding/tech-stack', { kind: 'onboarding_tech_stack' });
+  };
+
+  const handleSaveTechStackStep2 = (selectedStacks: string[]) => {
+    updateOnboarding((prev) => ({
+      ...prev,
+      selectedTechStacks: selectedStacks,
+    }));
+    navigateToPath('/projects', { kind: 'projects_feed' });
+    showToast(
+      selectedStacks.length > 0
+        ? `Showing projects matching ${selectedStacks.join(', ')}.`
+        : 'Showing all projects across every tech stack.',
     );
   };
 
@@ -1418,19 +1519,32 @@ export default function App() {
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
         user={authUser}
+        userProfile={onboardingStore.profile}
         activeOrg={activeOrg}
         projects={projectsList}
         activeProjectId={routeProjectId}
         activeRoute={
-          routeProjectId !== null
+          appRoute.kind === 'project_details'
             ? 'project_details'
-            : activeView === 'hub'
-              ? 'hub'
-              : 'workspace'
+            : appRoute.kind === 'projects_feed'
+              ? 'projects_feed'
+              : appRoute.kind === 'onboarding_profile'
+                ? 'onboarding_profile'
+                : appRoute.kind === 'onboarding_tech_stack'
+                  ? 'onboarding_tech_stack'
+                  : activeView === 'hub'
+                    ? 'hub'
+                    : 'workspace'
         }
         onSelectProject={navigateToProject}
         onGoWorkspace={() => navigateToHome('workspace')}
         onGoHub={() => navigateToHome('hub')}
+        onGoProjectsFeed={() =>
+          navigateToPath('/projects', { kind: 'projects_feed' })
+        }
+        onEditProfile={() =>
+          navigateToPath('/onboarding/profile', { kind: 'onboarding_profile' })
+        }
         onOpenSettings={() => {
           setSettingsTab('general');
           setSettingsOpen(true);
@@ -1713,8 +1827,49 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content: Project Details Page, Empty Org Onboarding, Workspace Hub, OR Audit Workspace */}
-      {routeProjectId !== null ? (
+      {/* Main Content: Onboarding Steps, Filtered Projects Feed, Project Details, Empty Org, Hub, OR Audit Workspace */}
+      {appRoute.kind === 'onboarding_profile' ? (
+        <main id="main-workspace" className="flex-1">
+          <OnboardingProfilePage
+            profile={onboardingStore.profile}
+            availableStacks={collectUniqueTechStacks(projectsList)}
+            onSaveAndContinue={handleSaveProfileStep1}
+            onSkip={handleSkipProfileStep1}
+          />
+        </main>
+      ) : appRoute.kind === 'onboarding_tech_stack' ? (
+        <main id="main-workspace" className="flex-1">
+          <OnboardingTechStackPage
+            projects={projectsList}
+            initialSelected={onboardingStore.selectedTechStacks}
+            onBack={() =>
+              navigateToPath('/onboarding/profile', {
+                kind: 'onboarding_profile',
+              })
+            }
+            onContinue={handleSaveTechStackStep2}
+          />
+        </main>
+      ) : appRoute.kind === 'projects_feed' ? (
+        <main id="main-workspace" className="flex-1">
+          <ProjectsFeedPage
+            projects={projectsList}
+            selectedStacks={onboardingStore.selectedTechStacks}
+            onChangeSelectedStacks={(next) =>
+              updateOnboarding((prev) => ({
+                ...prev,
+                selectedTechStacks: next,
+              }))
+            }
+            onOpenProject={navigateToProject}
+            onEditOnboarding={() =>
+              navigateToPath('/onboarding/profile', {
+                kind: 'onboarding_profile',
+              })
+            }
+          />
+        </main>
+      ) : routeProjectId !== null ? (
         <main id="main-workspace" className="flex-1">
           <ProjectDetailsPage
             project={activeDetailsProject}
@@ -2252,7 +2407,7 @@ export default function App() {
       />
 
       <FirstBriefTour
-        open={routeProjectId === null && tourOpen && activeView === 'workspace' && orgBriefs.length > 0 && !authModalOpen && !createOrgModalOpen && !settingsOpen && !isReplyDrawerOpen}
+        open={appRoute.kind === 'workspace' && tourOpen && activeView === 'workspace' && orgBriefs.length > 0 && !authModalOpen && !createOrgModalOpen && !settingsOpen && !isReplyDrawerOpen}
         step={tourStep}
         onStepChange={handleTourStepChange}
         onSkip={dismissTour}
