@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   ArrowLeft,
+  Bot,
   Calendar,
   CheckCircle2,
   CircleDashed,
@@ -9,6 +10,7 @@ import {
   FileSignature,
   FileSearch,
   Layers,
+  MessageSquare,
   UserCheck,
   Users,
 } from 'lucide-react';
@@ -16,7 +18,11 @@ import {
   MISSING_DECISION_KEYS,
   ROLE_PRESETS,
   TO_BE_CONFIRMED,
+  type ReviewPayload,
 } from '@briefready/analyzer';
+import type { OrgRole } from '../lib/organizations';
+import type { ChatMessage } from '../lib/chatStore';
+import type { BotMessage } from '../lib/projectBot';
 import {
   getProjectGroupLabel,
   normalizeGroundedValue,
@@ -25,9 +31,19 @@ import {
   type ServiceAgreement,
 } from '../lib/projectsStore';
 import { ServiceAgreementCard } from './ServiceAgreementCard';
+import { ProjectChatPanel } from './ProjectChatPanel';
+import { ProjectBotPanel } from './ProjectBotPanel';
 
 interface ProjectDetailsPageProps {
   project: ProjectRecord | null;
+  reviewPayload?: ReviewPayload | null;
+  chatMessages: ChatMessage[];
+  botHistory: BotMessage[];
+  senderName: string;
+  senderRole: OrgRole;
+  onSendMessage: (msg: Omit<ChatMessage, 'id' | 'timestamp'>) => void;
+  onUpdateBotHistory: (projectId: string, next: BotMessage[]) => void;
+  onSendToReingest: (project: ProjectRecord, message: ChatMessage) => void;
   onBackToWorkspace: () => void;
   onOpenInReview: (project: ProjectRecord) => void;
   onUpdateAgreement: (projectId: string, agreement: ServiceAgreement) => void;
@@ -46,13 +62,23 @@ function UnresolvedBadge() {
 
 export function ProjectDetailsPage({
   project,
+  reviewPayload,
+  chatMessages,
+  botHistory,
+  senderName,
+  senderRole,
+  onSendMessage,
+  onUpdateBotHistory,
+  onSendToReingest,
   onBackToWorkspace,
   onOpenInReview,
   onUpdateAgreement,
   onMoveGroup,
   onNotify,
 }: ProjectDetailsPageProps) {
-  const [activeTab, setActiveTab] = useState<'overview' | 'agreement'>('overview');
+  const [activeTab, setActiveTab] = useState<
+    'overview' | 'agreement' | 'chat' | 'ask'
+  >('overview');
 
   if (!project) {
     return (
@@ -241,10 +267,58 @@ export function ProjectDetailsPage({
             <FileSignature className="h-3.5 w-3.5" aria-hidden="true" />
             Service Agreement
           </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'chat'}
+            type="button"
+            onClick={() => setActiveTab('chat')}
+            className={`inline-flex items-center gap-1.5 border-b-2 pb-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'chat'
+                ? 'border-brand text-ink'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+            Messages / Chat
+            <span className="rounded bg-well px-1.5 py-0 font-mono text-[10px] font-semibold text-ink-muted">
+              {chatMessages.length}
+            </span>
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'ask'}
+            type="button"
+            onClick={() => setActiveTab('ask')}
+            className={`inline-flex items-center gap-1.5 border-b-2 pb-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'ask'
+                ? 'border-[#2F4858] text-[#1E2E36]'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+            Ask Document
+          </button>
         </div>
       </header>
 
-      {activeTab === 'agreement' ? (
+      {activeTab === 'ask' ? (
+        <ProjectBotPanel
+          project={project}
+          reviewPayload={reviewPayload}
+          history={botHistory}
+          onUpdateHistory={(next) => onUpdateBotHistory(project.id, next)}
+        />
+      ) : activeTab === 'chat' ? (
+        <ProjectChatPanel
+          projectId={project.id}
+          projectName={project.name}
+          messages={chatMessages}
+          senderName={senderName}
+          senderRole={senderRole}
+          onSendMessage={onSendMessage}
+          onSendToReingest={(msg) => onSendToReingest(project, msg)}
+        />
+      ) : activeTab === 'agreement' ? (
         <ServiceAgreementCard
           project={project}
           onUpdateAgreement={(next) => onUpdateAgreement(project.id, next)}

@@ -7,13 +7,16 @@ import {
 } from 'react';
 import {
   Bookmark,
+  Bot,
   CheckCircle2,
   Eraser,
   Lock,
   MailPlus,
+  MessageSquare,
   PanelLeft,
   Play,
   WifiOff,
+  X,
 } from 'lucide-react';
 import {
   ROLE_PRESETS,
@@ -80,6 +83,22 @@ import {
   type Organization,
   type WorkspaceStore,
 } from './lib/organizations';
+import { ProjectBotPanel } from './components/ProjectBotPanel';
+import {
+  loadBotHistory,
+  saveBotHistory,
+  type BotHistoryStore,
+  type BotMessage,
+} from './lib/projectBot';
+import { ProjectChatPanel } from './components/ProjectChatPanel';
+import {
+  appendChatMessage,
+  getMessagesForProject,
+  loadChatStore,
+  saveChatStore,
+  type ChatMessage,
+  type ChatStore,
+} from './lib/chatStore';
 import { Sidebar } from './components/Sidebar';
 import { ProjectDetailsPage } from './components/ProjectDetailsPage';
 import {
@@ -162,6 +181,39 @@ export default function App() {
   const [projectsList, setProjectsList] = useState<ProjectRecord[]>(() =>
     loadProjectsStore(),
   );
+  const [chatStore, setChatStore] = useState<ChatStore>(() => loadChatStore());
+  const [chatDrawerOpen, setChatDrawerOpen] = useState<boolean>(false);
+  const [botHistoryStore, setBotHistoryStore] = useState<BotHistoryStore>(() =>
+    loadBotHistory(),
+  );
+  const [botDrawerOpen, setBotDrawerOpen] = useState<boolean>(false);
+
+  const handleUpdateBotHistory = useCallback(
+    (projectId: string, next: BotMessage[]) => {
+      setBotHistoryStore((prev) => {
+        const updated = { ...prev, [projectId]: next };
+        saveBotHistory(updated);
+        return updated;
+      });
+    },
+    [],
+  );
+
+  const handleSendChatMessage = useCallback(
+    (msg: Omit<ChatMessage, 'id' | 'timestamp'>) => {
+      const created: ChatMessage = {
+        ...msg,
+        id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: new Date().toISOString(),
+      };
+      setChatStore((prev) => {
+        const next = appendChatMessage(prev, created);
+        saveChatStore(next);
+        return next;
+      });
+    },
+    [],
+  );
 
   const handleUpdateProjectAgreement = useCallback(
     (projectId: string, agreement: ServiceAgreement) => {
@@ -175,6 +227,18 @@ export default function App() {
     },
     [],
   );
+
+  useEffect(() => {
+    if (!chatDrawerOpen && !botDrawerOpen) return;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setChatDrawerOpen(false);
+        setBotDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [chatDrawerOpen, botDrawerOpen]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -1244,7 +1308,43 @@ export default function App() {
     );
   };
 
+  const handleSendChatToReingest = async (
+    targetProject: ProjectRecord | null,
+    msg: ChatMessage,
+  ) => {
+    setChatDrawerOpen(false);
+    if (routeProjectId !== null && targetProject) {
+      navigateToHome('workspace');
+      if (targetProject.linkedBriefId) {
+        handleOpenBrief(targetProject.linkedBriefId);
+      }
+    }
+    if (!payload) {
+      showToast(
+        'Open a brief first before sending a client message to Re-Ingest.',
+        'error',
+      );
+      return;
+    }
+    await handleMergeClientReply(msg.body);
+  };
+
   const activeDetailsProject = getProjectById(routeProjectId, projectsList);
+  const activeWorkspaceProject =
+    projectsList.find((p) => p.linkedBriefId === activeBrief?.id) ??
+    projectsList[0]!;
+  const activeChatProject = activeDetailsProject ?? activeWorkspaceProject;
+  const activeChatMessages = getMessagesForProject(
+    chatStore,
+    activeChatProject.id,
+  );
+  const currentOrgRole: 'Owner' | 'Reviewer' | 'Viewer' = authUser
+    ? authUser.orgRoleLabel ??
+      (authUser.role === 'agency_pm' || authUser.role === 'founder'
+        ? 'Owner'
+        : 'Reviewer')
+    : 'Owner';
+  const currentSenderName = authUser ? authUser.displayName : 'Guest';
   const manualEditCount = countManualEdits(manualEdits);
 
   // Full-screen Login / Sign-Up gate renders BEFORE sidebar, header, or workspace mounts.
@@ -1252,7 +1352,53 @@ export default function App() {
     return (
       <>
         <AuthGate onAuthenticated={handleGateAuthenticated} />
-        <Toast toast={toast} onDismiss={() => setToast(null)} />
+        {/* Quick-Open Project Findings Assistant Slide-Over Drawer */}
+      {botDrawerOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Project Findings Assistant drawer"
+        >
+          <button
+            type="button"
+            aria-label="Close Ask Brief Bot drawer"
+            onClick={() => setBotDrawerOpen(false)}
+            className="fixed inset-0 bg-[#1b1b18]/35 backdrop-blur-[1px]"
+          />
+          <div className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-border-stone bg-surface shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border-stone px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-[#2F4858]" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-ink">
+                  Ask Brief Bot · {activeChatProject.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Brief Bot"
+                onClick={() => setBotDrawerOpen(false)}
+                className="rounded-md p-1.5 text-ink-muted hover:bg-well hover:text-ink"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 p-3">
+              <ProjectBotPanel
+                compact
+                project={activeChatProject}
+                reviewPayload={payload}
+                history={botHistoryStore[activeChatProject.id] ?? []}
+                onUpdateHistory={(next) =>
+                  handleUpdateBotHistory(activeChatProject.id, next)
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
       </>
     );
   }
@@ -1372,6 +1518,29 @@ export default function App() {
                       );
                     })}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setBotDrawerOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#c4d0da] bg-[#eef2f5] px-2.5 py-2 text-xs font-semibold text-[#2F4858] hover:border-[#2F4858] hover:bg-[#2F4858] hover:text-white"
+                    title="Open Project Findings Assistant (document-only)"
+                  >
+                    <Bot className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden lg:inline">Ask Brief Bot</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setChatDrawerOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border-strong bg-surface px-2.5 py-2 text-xs font-semibold text-ink hover:bg-well"
+                    title="Open project chat drawer"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span className="hidden md:inline">Chat</span>
+                    <span className="rounded bg-well px-1.5 py-0 font-mono text-[10px] font-semibold text-ink-muted">
+                      {activeChatMessages.length}
+                    </span>
+                  </button>
 
                   <button
                     type="button"
@@ -1549,6 +1718,16 @@ export default function App() {
         <main id="main-workspace" className="flex-1">
           <ProjectDetailsPage
             project={activeDetailsProject}
+            reviewPayload={payload}
+            chatMessages={activeChatMessages}
+            botHistory={botHistoryStore[activeChatProject.id] ?? []}
+            senderName={currentSenderName}
+            senderRole={currentOrgRole}
+            onSendMessage={handleSendChatMessage}
+            onUpdateBotHistory={handleUpdateBotHistory}
+            onSendToReingest={(proj, msg) =>
+              void handleSendChatToReingest(proj, msg)
+            }
             onBackToWorkspace={() => navigateToHome('workspace')}
             onOpenInReview={handleOpenProjectInReview}
             onUpdateAgreement={handleUpdateProjectAgreement}
@@ -2108,6 +2287,104 @@ export default function App() {
         onClose={() => setIsReplyDrawerOpen(false)}
         onSubmit={(text) => void handleMergeClientReply(text)}
       />
+
+      {/* Quick-Open Workspace Chat Slide-Over Drawer */}
+      {chatDrawerOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Project chat drawer"
+        >
+          <button
+            type="button"
+            aria-label="Close chat drawer"
+            onClick={() => setChatDrawerOpen(false)}
+            className="fixed inset-0 bg-[#1b1b18]/35 backdrop-blur-[1px]"
+          />
+          <div className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-border-stone bg-surface shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border-stone px-4 py-3">
+              <div className="flex items-center gap-2">
+                <MessageSquare
+                  className="h-4 w-4 text-brand"
+                  aria-hidden="true"
+                />
+                <h2 className="text-sm font-semibold text-ink">
+                  Project Chat · {activeChatProject.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close chat"
+                onClick={() => setChatDrawerOpen(false)}
+                className="rounded-md p-1.5 text-ink-muted hover:bg-well hover:text-ink"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 p-3">
+              <ProjectChatPanel
+                compact
+                projectId={activeChatProject.id}
+                projectName={activeChatProject.name}
+                messages={activeChatMessages}
+                senderName={currentSenderName}
+                senderRole={currentOrgRole}
+                onSendMessage={handleSendChatMessage}
+                onSendToReingest={(msg) =>
+                  void handleSendChatToReingest(activeChatProject, msg)
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick-Open Project Findings Assistant Slide-Over Drawer */}
+      {botDrawerOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Project Findings Assistant drawer"
+        >
+          <button
+            type="button"
+            aria-label="Close Ask Brief Bot drawer"
+            onClick={() => setBotDrawerOpen(false)}
+            className="fixed inset-0 bg-[#1b1b18]/35 backdrop-blur-[1px]"
+          />
+          <div className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-border-stone bg-surface shadow-2xl">
+            <div className="flex items-center justify-between border-b border-border-stone px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Bot className="h-4 w-4 text-[#2F4858]" aria-hidden="true" />
+                <h2 className="text-sm font-semibold text-ink">
+                  Ask Brief Bot · {activeChatProject.name}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Brief Bot"
+                onClick={() => setBotDrawerOpen(false)}
+                className="rounded-md p-1.5 text-ink-muted hover:bg-well hover:text-ink"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 p-3">
+              <ProjectBotPanel
+                compact
+                project={activeChatProject}
+                reviewPayload={payload}
+                history={botHistoryStore[activeChatProject.id] ?? []}
+                onUpdateHistory={(next) =>
+                  handleUpdateBotHistory(activeChatProject.id, next)
+                }
+              />
+            </div>
+          </div>
+        </div>
+      )}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>
