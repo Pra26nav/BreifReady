@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   AudioLines,
   Mic,
@@ -22,6 +22,9 @@ interface VoiceBriefAssistantProps {
   sidebarCollapsed: boolean;
   project: ProjectRecord;
   reviewPayload?: ReviewPayload | null;
+  controlledOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  leadingDockControl?: ReactNode;
 }
 
 interface VoiceEntry {
@@ -93,8 +96,19 @@ export function VoiceBriefAssistant({
   sidebarCollapsed,
   project,
   reviewPayload,
+  controlledOpen,
+  onOpenChange,
+  leadingDockControl,
 }: VoiceBriefAssistantProps) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (controlledOpen === undefined) {
+      setInternalOpen(resolved);
+    }
+    onOpenChange?.(resolved);
+  };
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [transcript, setTranscript] = useState('');
@@ -109,8 +123,8 @@ export function VoiceBriefAssistant({
   const synthesisSupported = hasSpeechSynthesis();
 
   const offsetClass = sidebarCollapsed
-    ? 'left-5 lg:left-[84px]'
-    : 'left-5 lg:left-[260px]';
+    ? 'left-4 lg:left-[84px]'
+    : 'left-4 lg:left-[260px]';
 
   // Reset error & scroll when entries grow
   useEffect(() => {
@@ -519,42 +533,49 @@ export function VoiceBriefAssistant({
         </section>
       )}
 
-      {/* Persistent Floating Pill Button */}
-      <button
-        type="button"
-        data-testid="voice-brief-pill"
-        aria-expanded={open}
-        aria-label={open ? 'Close Voice Brief Assistant' : 'Open Voice Brief Assistant'}
-        onClick={() => setOpen((v) => !v)}
-        className={`fixed bottom-5 z-40 inline-flex items-center gap-2.5 rounded-full border bg-[#FAF8F4] px-4 py-2.5 text-[#2F4858] shadow-[0_8px_26px_rgba(30,46,54,0.12)] transition-[left,border-color,background-color,box-shadow] duration-200 ease-in-out hover:border-[#1E4D36] hover:bg-[#EBF2EE] hover:text-[#1E4D36] ${
-          open
-            ? 'border-[#1E4D36] ring-2 ring-[#1E4D36]/20'
-            : 'border-[#DFD9CE]'
-        } ${offsetClass}`}
+      {/* Persistent Bottom-Left Dock: Optional ASK BOT + VOICE BRIEF */}
+      <div
+        className={`no-print fixed bottom-5 z-40 flex items-center gap-2 transition-[left] duration-200 ease-in-out ${offsetClass}`}
       >
-        <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
-          {isActiveAudio && (
+        {leadingDockControl}
+        <button
+          type="button"
+          data-testid="voice-brief-pill"
+          aria-expanded={open}
+          aria-label={
+            open ? 'Close Voice Brief Assistant' : 'Open Voice Brief Assistant'
+          }
+          onClick={() => setOpen((v) => !v)}
+          className={`inline-flex items-center gap-2 rounded-full border bg-[#FAF8F4] px-3.5 py-2.5 text-[#2F4858] shadow-[0_8px_26px_rgba(30,46,54,0.12)] transition-colors hover:border-[#1E4D36] hover:bg-[#EBF2EE] hover:text-[#1E4D36] ${
+            open
+              ? 'border-[#1E4D36] ring-2 ring-[#1E4D36]/20'
+              : 'border-[#DFD9CE]'
+          }`}
+        >
+          <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true">
+            {isActiveAudio && (
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 motion-reduce:hidden ${
+                  listening ? 'bg-[#B45309]' : 'bg-[#1E4D36]'
+                }`}
+              />
+            )}
             <span
-              className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 motion-reduce:hidden ${
-                listening ? 'bg-[#B45309]' : 'bg-[#1E4D36]'
-              }`}
+              className={`relative inline-flex h-2.5 w-2.5 rounded-full ${statusDotColor}`}
             />
+          </span>
+
+          {listening || speaking ? (
+            <AudioLines className="h-4 w-4 text-[#1E4D36]" aria-hidden="true" />
+          ) : (
+            <Mic className="h-4 w-4 text-[#1E4D36]" aria-hidden="true" />
           )}
-          <span
-            className={`relative inline-flex h-2.5 w-2.5 rounded-full ${statusDotColor}`}
-          />
-        </span>
 
-        {listening || speaking ? (
-          <AudioLines className="h-4 w-4 text-[#1E4D36]" aria-hidden="true" />
-        ) : (
-          <Mic className="h-4 w-4 text-[#1E4D36]" aria-hidden="true" />
-        )}
-
-        <span className="font-mono text-[11px] font-bold tracking-[0.1em]">
-          VOICE BRIEF
-        </span>
-      </button>
+          <span className="font-mono text-[11px] font-bold tracking-[0.1em]">
+            VOICE BRIEF
+          </span>
+        </button>
+      </div>
     </div>
   );
 }

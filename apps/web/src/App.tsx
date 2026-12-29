@@ -233,6 +233,7 @@ export default function App() {
     loadBotHistory(),
   );
   const [botDrawerOpen, setBotDrawerOpen] = useState<boolean>(false);
+  const [voiceDrawerOpen, setVoiceDrawerOpen] = useState<boolean>(false);
   const [notificationsState, setNotificationsState] =
     useState<NotificationsState>(() => loadNotificationsState());
   const [detailsTabRequest, setDetailsTabRequest] = useState<{
@@ -1486,53 +1487,7 @@ export default function App() {
     return (
       <>
         <AuthGate onAuthenticated={handleGateAuthenticated} />
-        {/* Quick-Open Project Findings Assistant Slide-Over Drawer */}
-      {botDrawerOpen && (
-        <div
-          className="no-print fixed inset-0 z-40 flex justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Project Findings Assistant drawer"
-        >
-          <button
-            type="button"
-            aria-label="Close Ask Brief Bot drawer"
-            onClick={() => setBotDrawerOpen(false)}
-            className="fixed inset-0 bg-[#1b1b18]/35 backdrop-blur-[1px]"
-          />
-          <div className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-border-stone bg-surface shadow-2xl">
-            <div className="flex items-center justify-between border-b border-border-stone px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Bot className="h-4 w-4 text-[#2F4858]" aria-hidden="true" />
-                <h2 className="text-sm font-semibold text-ink">
-                  Ask Brief Bot · {activeChatProject.name}
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close Brief Bot"
-                onClick={() => setBotDrawerOpen(false)}
-                className="rounded-md p-1.5 text-ink-muted hover:bg-well hover:text-ink"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            </div>
-            <div className="min-h-0 flex-1 p-3">
-              <ProjectBotPanel
-                compact
-                project={activeChatProject}
-                reviewPayload={payload}
-                history={botHistoryStore[activeChatProject.id] ?? []}
-                onUpdateHistory={(next) =>
-                  handleUpdateBotHistory(activeChatProject.id, next)
-                }
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      <Toast toast={toast} onDismiss={() => setToast(null)} />
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
       </>
     );
   }
@@ -1665,16 +1620,6 @@ export default function App() {
                       );
                     })}
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setBotDrawerOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#c4d0da] bg-[#eef2f5] px-2.5 py-2 text-xs font-semibold text-[#2F4858] hover:border-[#2F4858] hover:bg-[#2F4858] hover:text-white"
-                    title="Open Project Findings Assistant (document-only)"
-                  >
-                    <Bot className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span className="hidden lg:inline">Ask Brief Bot</span>
-                  </button>
 
                   <button
                     type="button"
@@ -2454,56 +2399,82 @@ export default function App() {
         </div>
       )}
 
-      {/* Quick-Open Project Findings Assistant Slide-Over Drawer */}
+      {/* Bottom-Left Floating Project Findings Assistant Drawer */}
       {botDrawerOpen && (
-        <div
-          className="no-print fixed inset-0 z-40 flex justify-end"
+        <section
           role="dialog"
-          aria-modal="true"
-          aria-label="Project Findings Assistant drawer"
+          aria-label="Ask Brief Bot drawer"
+          data-testid="ask-bot-drawer"
+          className={`no-print fixed bottom-[70px] z-40 flex h-[520px] max-h-[calc(100vh-110px)] w-[404px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#DFD9CE] bg-[#FAF8F4] shadow-[0_18px_42px_rgba(30,46,54,0.16)] transition-[left] duration-200 ease-in-out ${
+            sidebarCollapsed ? 'left-4 lg:left-[84px]' : 'left-4 lg:left-[260px]'
+          }`}
         >
-          <button
-            type="button"
-            aria-label="Close Ask Brief Bot drawer"
-            onClick={() => setBotDrawerOpen(false)}
-            className="fixed inset-0 bg-[#1b1b18]/35 backdrop-blur-[1px]"
-          />
-          <div className="relative z-10 flex h-full w-full max-w-lg flex-col border-l border-border-stone bg-surface shadow-2xl">
-            <div className="flex items-center justify-between border-b border-border-stone px-4 py-3">
-              <div className="flex items-center gap-2">
-                <Bot className="h-4 w-4 text-[#2F4858]" aria-hidden="true" />
-                <h2 className="text-sm font-semibold text-ink">
-                  Ask Brief Bot · {activeChatProject.name}
-                </h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close Brief Bot"
-                onClick={() => setBotDrawerOpen(false)}
-                className="rounded-md p-1.5 text-ink-muted hover:bg-well hover:text-ink"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+          <div className="flex items-center justify-between border-b border-[#DFD9CE] bg-[#F6F3EC] px-4 py-2.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <Bot className="h-4 w-4 shrink-0 text-[#1E4D36]" aria-hidden="true" />
+              <h2 className="truncate text-xs font-bold uppercase tracking-[0.08em] text-[#1E2E36]">
+                Ask Brief Bot · {activeChatProject.name}
+              </h2>
             </div>
-            <div className="min-h-0 flex-1 p-3">
-              <ProjectBotPanel
-                compact
-                project={activeChatProject}
-                reviewPayload={payload}
-                history={botHistoryStore[activeChatProject.id] ?? []}
-                onUpdateHistory={(next) =>
-                  handleUpdateBotHistory(activeChatProject.id, next)
-                }
-              />
-            </div>
+            <button
+              type="button"
+              aria-label="Close Ask Brief Bot drawer"
+              onClick={() => setBotDrawerOpen(false)}
+              className="rounded-lg p-1 text-[#5A6566] hover:bg-[#E7E2D8] hover:text-[#1E2E36]"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-        </div>
+          <div className="min-h-0 flex-1 p-2.5">
+            <ProjectBotPanel
+              compact
+              project={activeChatProject}
+              reviewPayload={payload}
+              history={botHistoryStore[activeChatProject.id] ?? []}
+              onUpdateHistory={(next) =>
+                handleUpdateBotHistory(activeChatProject.id, next)
+              }
+            />
+          </div>
+        </section>
       )}
 
       <VoiceBriefAssistant
         sidebarCollapsed={sidebarCollapsed}
         project={activeChatProject}
         reviewPayload={payload}
+        controlledOpen={voiceDrawerOpen}
+        onOpenChange={(nextOpen) => {
+          setVoiceDrawerOpen(nextOpen);
+          if (nextOpen) setBotDrawerOpen(false);
+        }}
+        leadingDockControl={
+          <button
+            type="button"
+            data-testid="ask-bot-dock-btn"
+            aria-expanded={botDrawerOpen}
+            aria-label={
+              botDrawerOpen ? 'Close Ask Brief Bot' : 'Open Ask Brief Bot'
+            }
+            onClick={() => {
+              setBotDrawerOpen((prev) => {
+                const next = !prev;
+                if (next) setVoiceDrawerOpen(false);
+                return next;
+              });
+            }}
+            className={`inline-flex items-center gap-2 rounded-full border bg-[#FAF8F4] px-3.5 py-2.5 text-[#2F4858] shadow-[0_8px_26px_rgba(30,46,54,0.12)] transition-colors hover:border-[#1E4D36] hover:bg-[#EBF2EE] hover:text-[#1E4D36] ${
+              botDrawerOpen
+                ? 'border-[#1E4D36] ring-2 ring-[#1E4D36]/20'
+                : 'border-[#DFD9CE]'
+            }`}
+          >
+            <Bot className="h-4 w-4 text-[#1E4D36]" aria-hidden="true" />
+            <span className="font-mono text-[11px] font-bold tracking-[0.1em]">
+              ASK BOT
+            </span>
+          </button>
+        }
       />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
