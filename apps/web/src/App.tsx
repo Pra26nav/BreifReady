@@ -1549,7 +1549,7 @@ export default function App() {
       <header className="no-print sticky top-0 z-20 bg-surface">
         {/* Row 1: Mobile Menu / Interactive Breadcrumb Switchers / Preset Switcher / Re-Ingest Reply */}
         <div className="border-b border-border-stone">
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
+          <div className="flex w-full flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
             <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
@@ -1588,7 +1588,7 @@ export default function App() {
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="ml-auto flex flex-wrap items-center gap-2">
               {activeView === 'workspace' && (
                 <>
                   {/* Preset Segmented Pill Bar */}
@@ -1676,6 +1676,30 @@ export default function App() {
                 </>
               )}
 
+              <UserAvatarMenu
+                user={authUser}
+                organizations={workspaceStore.organizations}
+                activeOrg={activeOrg}
+                onSelectOrg={handleSelectOrg}
+                onOpenCreateOrg={() => setCreateOrgModalOpen(true)}
+                onOpenSettings={() => {
+                  setSettingsTab('general');
+                  setSettingsOpen(true);
+                }}
+                onReplayTour={() => {
+                  setActiveView('workspace');
+                  setRightTab('findings');
+                  setLeftView('highlights');
+                  setTourStep(0);
+                  setTourOpen(true);
+                }}
+                onSignIn={() => {
+                  setPendingAction(null);
+                  setAuthModalOpen(true);
+                }}
+                onSignOut={handleSignOut}
+              />
+
               <NotificationsBell
                 state={notificationsState}
                 onSelectNotification={(item) => {
@@ -1699,30 +1723,6 @@ export default function App() {
                   }
                 }}
                 onMarkAllRead={handleMarkAllNotificationsRead}
-              />
-
-              <UserAvatarMenu
-                user={authUser}
-                organizations={workspaceStore.organizations}
-                activeOrg={activeOrg}
-                onSelectOrg={handleSelectOrg}
-                onOpenCreateOrg={() => setCreateOrgModalOpen(true)}
-                onOpenSettings={() => {
-                  setSettingsTab('general');
-                  setSettingsOpen(true);
-                }}
-                onReplayTour={() => {
-                  setActiveView('workspace');
-                  setRightTab('findings');
-                  setLeftView('highlights');
-                  setTourStep(0);
-                  setTourOpen(true);
-                }}
-                onSignIn={() => {
-                  setPendingAction(null);
-                  setAuthModalOpen(true);
-                }}
-                onSignOut={handleSignOut}
               />
             </div>
           </div>
@@ -2399,15 +2399,13 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom-Left Floating Project Findings Assistant Drawer */}
+      {/* Bottom-Right Floating Project Findings Assistant Drawer */}
       {botDrawerOpen && (
         <section
           role="dialog"
           aria-label="Ask Brief Bot drawer"
           data-testid="ask-bot-drawer"
-          className={`no-print fixed bottom-[70px] z-40 flex h-[520px] max-h-[calc(100vh-110px)] w-[404px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#DFD9CE] bg-[#FAF8F4] shadow-[0_18px_42px_rgba(30,46,54,0.16)] transition-[left] duration-200 ease-in-out ${
-            sidebarCollapsed ? 'left-4 lg:left-[84px]' : 'left-4 lg:left-[260px]'
-          }`}
+          className="no-print fixed right-5 bottom-16 z-40 flex h-[520px] max-h-[calc(100vh-110px)] w-[404px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-[#DFD9CE] bg-[#FAF8F4] shadow-[0_18px_42px_rgba(30,46,54,0.16)]"
         >
           <div className="flex items-center justify-between border-b border-[#DFD9CE] bg-[#F6F3EC] px-4 py-2.5">
             <div className="flex min-w-0 items-center gap-2">

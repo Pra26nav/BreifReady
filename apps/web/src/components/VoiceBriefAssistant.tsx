@@ -93,7 +93,7 @@ const VOICE_QUICK_CHIPS = [
 ] as const;
 
 export function VoiceBriefAssistant({
-  sidebarCollapsed,
+  sidebarCollapsed: _sidebarCollapsed,
   project,
   reviewPayload,
   controlledOpen,
@@ -122,9 +122,7 @@ export function VoiceBriefAssistant({
   const recognitionSupported = getSpeechRecognitionCtor() !== null;
   const synthesisSupported = hasSpeechSynthesis();
 
-  const offsetClass = sidebarCollapsed
-    ? 'left-4 lg:left-[84px]'
-    : 'left-4 lg:left-[260px]';
+  const offsetClass = 'right-5';
 
   // Reset error & scroll when entries grow
   useEffect(() => {
@@ -302,13 +300,13 @@ export function VoiceBriefAssistant({
 
   return (
     <div className="no-print">
-      {/* Compact Floating Drawer Above Bottom-Left Pill */}
+      {/* Compact Floating Drawer Above Bottom-Right Dock */}
       {open && (
         <section
           role="dialog"
           aria-label="Voice Brief Assistant"
           data-testid="voice-brief-drawer"
-          className={`fixed bottom-[70px] z-40 flex w-[364px] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-2xl border border-[#DFD9CE] bg-[#FAF8F4] shadow-[0_18px_42px_rgba(30,46,54,0.16)] transition-[left] duration-200 ease-in-out ${offsetClass}`}
+          className={`fixed bottom-16 z-40 flex w-[364px] max-w-[calc(100vw-2.5rem)] flex-col overflow-hidden rounded-2xl border border-[#DFD9CE] bg-[#FAF8F4] shadow-[0_18px_42px_rgba(30,46,54,0.16)] ${offsetClass}`}
         >
           {/* Header */}
           <div className="flex items-start justify-between gap-2 border-b border-[#DFD9CE] bg-[#F6F3EC] px-4 py-3">
@@ -533,9 +531,9 @@ export function VoiceBriefAssistant({
         </section>
       )}
 
-      {/* Persistent Bottom-Left Dock: Optional ASK BOT + VOICE BRIEF */}
+      {/* Persistent Bottom-Right Dock: ASK BOT + VOICE BRIEF */}
       <div
-        className={`no-print fixed bottom-5 z-40 flex items-center gap-2 transition-[left] duration-200 ease-in-out ${offsetClass}`}
+        className={`no-print fixed bottom-5 z-40 flex flex-col-reverse items-end gap-2 sm:flex-row sm:items-center ${offsetClass}`}
       >
         {leadingDockControl}
         <button
