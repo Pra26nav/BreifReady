@@ -54,6 +54,7 @@ export type AppRoute =
   | { kind: 'onboarding_profile' }
   | { kind: 'onboarding_tech_stack' }
   | { kind: 'projects_feed' }
+  | { kind: 'communications' }
   | { kind: 'project_details'; projectId: string };
 
 const ONBOARDING_STORAGE_KEY = 'briefready.onboarding.v1';
@@ -114,6 +115,7 @@ export function parseAppRoute(pathname: string): AppRoute {
     return { kind: 'onboarding_tech_stack' };
   }
   if (clean === '/projects') return { kind: 'projects_feed' };
+  if (clean === '/communications') return { kind: 'communications' };
 
   const detailMatch = /^\/projects\/([^/?#]+)$/i.exec(clean);
   if (detailMatch && detailMatch[1]) {

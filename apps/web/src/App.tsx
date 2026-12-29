@@ -129,6 +129,14 @@ import {
 import { UserAvatarMenu } from './components/UserAvatarMenu';
 import { NotificationsBell } from './components/NotificationsBell';
 import { VoiceBriefAssistant } from './components/VoiceBriefAssistant';
+import { CommunicationsPage } from './components/CommunicationsPage';
+import {
+  loadCommunicationChannels,
+  removeCommunicationChannel,
+  saveCommunicationChannels,
+  upsertCommunicationChannel,
+  type CommunicationChannel,
+} from './lib/communicationsStore';
 import {
   appendNotification,
   loadNotificationsState,
@@ -234,6 +242,9 @@ export default function App() {
   );
   const [botDrawerOpen, setBotDrawerOpen] = useState<boolean>(false);
   const [voiceDrawerOpen, setVoiceDrawerOpen] = useState<boolean>(false);
+  const [communicationChannels, setCommunicationChannels] = useState<
+    CommunicationChannel[]
+  >(() => loadCommunicationChannels());
   const [notificationsState, setNotificationsState] =
     useState<NotificationsState>(() => loadNotificationsState());
   const [detailsTabRequest, setDetailsTabRequest] = useState<{
@@ -1516,7 +1527,9 @@ export default function App() {
             ? 'project_details'
             : appRoute.kind === 'projects_feed'
               ? 'projects_feed'
-              : appRoute.kind === 'onboarding_profile'
+              : appRoute.kind === 'communications'
+                ? 'communications'
+                : appRoute.kind === 'onboarding_profile'
                 ? 'onboarding_profile'
                 : appRoute.kind === 'onboarding_tech_stack'
                   ? 'onboarding_tech_stack'
@@ -1529,6 +1542,9 @@ export default function App() {
         onGoHub={() => navigateToHome('hub')}
         onGoProjectsFeed={() =>
           navigateToPath('/projects', { kind: 'projects_feed' })
+        }
+        onGoCommunications={() =>
+          navigateToPath('/communications', { kind: 'communications' })
         }
         onEditProfile={() =>
           navigateToPath('/onboarding/profile', { kind: 'onboarding_profile' })
@@ -1769,6 +1785,55 @@ export default function App() {
                 kind: 'onboarding_profile',
               })
             }
+          />
+        </main>
+      ) : appRoute.kind === 'communications' ? (
+        <main id="main-workspace" className="flex-1">
+          <CommunicationsPage
+            channels={communicationChannels}
+            activeProjectName={activeChatProject.name}
+            onSaveChannel={(saved) => {
+              const isEdit = communicationChannels.some(
+                (c) => c.id === saved.id,
+              );
+              setCommunicationChannels((prev) => {
+                const next = upsertCommunicationChannel(prev, saved);
+                saveCommunicationChannels(next);
+                return next;
+              });
+              showToast(
+                isEdit
+                  ? `Updated channel "${saved.name}".`
+                  : `Added channel "${saved.name}".`,
+              );
+            }}
+            onDeleteChannel={(id) => {
+              const target = communicationChannels.find((c) => c.id === id);
+              setCommunicationChannels((prev) => {
+                const next = removeCommunicationChannel(prev, id);
+                saveCommunicationChannels(next);
+                return next;
+              });
+              showToast(
+                target
+                  ? `Removed "${target.name}".`
+                  : 'Removed channel.',
+              );
+            }}
+            onOpenInternalChat={() => {
+              setDetailsTabRequest({ tab: 'chat', nonce: Date.now() });
+              navigateToProject(activeChatProject.id);
+            }}
+            onCopyLink={(url, label) => {
+              void copyTextToClipboard(url).then((ok) => {
+                showToast(
+                  ok
+                    ? `Copied invite link for "${label}".`
+                    : 'Could not copy link — copy manually from the card.',
+                  ok ? 'success' : 'error',
+                );
+              });
+            }}
           />
         </main>
       ) : routeProjectId !== null ? (

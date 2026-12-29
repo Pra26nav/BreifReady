@@ -12,6 +12,7 @@ import {
   FileText,
   FolderGit2,
   GraduationCap,
+  Hash,
   LayoutGrid,
   LogIn,
   LogOut,
@@ -42,12 +43,14 @@ interface SidebarProps {
     | 'hub'
     | 'project_details'
     | 'projects_feed'
+    | 'communications'
     | 'onboarding_profile'
     | 'onboarding_tech_stack';
   onSelectProject: (projectId: string) => void;
   onGoWorkspace: () => void;
   onGoHub: () => void;
   onGoProjectsFeed?: () => void;
+  onGoCommunications?: () => void;
   onEditProfile?: () => void;
   onOpenSettings: () => void;
   onSignIn: () => void;
@@ -111,6 +114,7 @@ function SidebarContent({
   onGoWorkspace,
   onGoHub,
   onGoProjectsFeed,
+  onGoCommunications,
   onEditProfile,
   onOpenSettings,
   onSignIn,
@@ -632,6 +636,30 @@ function SidebarContent({
                 </ul>
               )}
             </div>
+
+            {onGoCommunications && (
+              <div className="mt-3 border-t border-border-stone pt-3">
+                <button
+                  type="button"
+                  data-testid="sidebar-communications-btn"
+                  onClick={() => {
+                    onGoCommunications();
+                    if (showMobileClose) onCloseMobile();
+                  }}
+                  aria-current={
+                    activeRoute === 'communications' ? 'page' : undefined
+                  }
+                  className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-xs font-semibold transition-colors ${
+                    activeRoute === 'communications'
+                      ? 'bg-[#EBF2EE] text-[#1E4D36]'
+                      : 'text-[#2F4858] hover:bg-well hover:text-[#1E4D36]'
+                  }`}
+                >
+                  <Hash className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">Communications</span>
+                </button>
+              </div>
+            )}
           </>
         ) : (
           /* Collapsed Icon Rail with Hover Tooltips */
@@ -747,6 +775,28 @@ function SidebarContent({
                 {watchlistProjects.length}
               </span>
             </button>
+
+            {onGoCommunications && (
+              <button
+                type="button"
+                onClick={() => {
+                  onGoCommunications();
+                  if (showMobileClose) onCloseMobile();
+                }}
+                aria-label="Communications"
+                aria-current={
+                  activeRoute === 'communications' ? 'page' : undefined
+                }
+                title="Communications — Community, Team & Client channels"
+                className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                  activeRoute === 'communications'
+                    ? 'border-[#1E4D36] bg-[#1E4D36] text-white'
+                    : 'border-border-stone bg-surface text-[#2F4858] hover:border-[#1E4D36] hover:bg-[#EBF2EE] hover:text-[#1E4D36]'
+                }`}
+              >
+                <Hash className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
       </nav>
