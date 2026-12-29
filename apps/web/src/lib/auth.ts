@@ -30,9 +30,51 @@ export interface AuthUser {
   displayName: string;
   provider: AuthProvider;
   role: UserRole;
+  orgName?: string;
+  orgRoleLabel?: 'Owner' | 'Reviewer' | 'Viewer';
   defaultPreset: RolePreset;
   createdAt: string;
   onboardingComplete: boolean;
+}
+
+export const DEMO_USER_PROFILE = {
+  id: 'user-demo-michael-johnson',
+  displayName: 'Michael Johnson',
+  email: 'abc.gmail.com',
+  passcode: 'briefready-demo',
+  orgId: 'org-acme',
+  orgName: 'Acme Studio',
+  orgRoleLabel: 'Owner' as const,
+  role: 'agency_pm' as UserRole,
+  defaultPreset: 'web_app' as RolePreset,
+};
+
+export function createDemoAuthUser(): AuthUser {
+  return {
+    id: DEMO_USER_PROFILE.id,
+    email: DEMO_USER_PROFILE.email,
+    displayName: DEMO_USER_PROFILE.displayName,
+    provider: 'email',
+    role: DEMO_USER_PROFILE.role,
+    orgName: DEMO_USER_PROFILE.orgName,
+    orgRoleLabel: DEMO_USER_PROFILE.orgRoleLabel,
+    defaultPreset: DEMO_USER_PROFILE.defaultPreset,
+    createdAt: new Date().toISOString(),
+    onboardingComplete: true,
+  };
+}
+
+/**
+ * Validates standard email addresses and explicitly accepts the configured demo
+ * identifier (`abc.gmail.com`) so users can sign in with it manually or via the button.
+ */
+export function isValidAuthEmail(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.toLowerCase() === DEMO_USER_PROFILE.email.toLowerCase()) {
+    return true;
+  }
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
 }
 
 export interface SavedBriefSnapshot {

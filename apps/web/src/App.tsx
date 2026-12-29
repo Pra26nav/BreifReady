@@ -18,18 +18,13 @@ import {
 import {
   ROLE_PRESETS,
   ROLE_PRESET_LIST,
-  applyAntiHallucinationGuard,
-  applyIndustryPresetToQuestions,
-  computeBriefReadiness,
   runDeterministicAdversarialCritic,
   type AdversarialCheckReport,
   type AdversarialFinding,
   type AuditEntry,
   type BriefDeliverableItem,
-  type BriefRevisionSnapshot,
   type BriefScopeItem,
   type ExtractedItem,
-  type IndustryPreset,
   type PrioritizedQuestion,
   type ReviewPayload,
   type RolePreset,
@@ -72,21 +67,9 @@ import {
 } from './components/ReviewFindingsPanel';
 import { EditableBriefPanel } from './components/EditableBriefPanel';
 import { EditableQuestionsPanel } from './components/EditableQuestionsPanel';
-import { ReadinessMeterCard } from './components/ReadinessMeterCard';
 import { AuditLogPanel } from './components/AuditLogPanel';
-import { BriefDiffPanel } from './components/BriefDiffPanel';
 import { DisagreementsPanel } from './components/DisagreementsPanel';
-import {
-  DEMO_HALLUCINATION_CANDIDATES,
-  DEMO_HALLUCINATION_INPUT,
-  DEMO_INJECTION_PAYLOAD,
-  DEMO_MESSY_BRIEF,
-  DemoRecipeBar,
-} from './components/DemoRecipeBar';
-import {
-  ClientReplyDrawer,
-  MESSY_BRIEF_SAMPLE_REPLY,
-} from './components/ClientReplyDrawer';
+import { ClientReplyDrawer } from './components/ClientReplyDrawer';
 import {
   loadWorkspaceStore,
   saveWorkspaceStore,
@@ -100,11 +83,16 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { ProjectDetailsPage } from './components/ProjectDetailsPage';
 import {
-  SEED_PROJECTS,
   buildProjectPath,
   getProjectById,
+  getProjectGroupLabel,
+  loadProjectsStore,
+  moveProjectToGroup,
   parseProjectIdFromPath,
+  saveProjectsStore,
+  type ProjectGroup,
   type ProjectRecord,
+  type ServiceAgreement,
 } from './lib/projectsStore';
 import { BreadcrumbSwitchers } from './components/BreadcrumbSwitchers';
 import { WorkspaceHub } from './components/WorkspaceHub';
@@ -116,14 +104,15 @@ import {
 } from './components/WorkspaceSettingsModal';
 import { UserAvatarMenu } from './components/UserAvatarMenu';
 import { FirstBriefTour, type TourStepIndex } from './components/FirstBriefTour';
+import { AuthGate } from './components/AuthGate';
 import { AuthModal } from './components/AuthModal';
 import { ShareExportMenu } from './components/ShareExportMenu';
 import { Toast, type ToastMessage } from './components/Toast';
 
 type LeftView = 'edit' | 'highlights';
-type RightTab = 'findings' | 'brief' | 'questions' | 'diff' | 'audit';
+type RightTab = 'findings' | 'brief' | 'questions' | 'audit';
 
-const TAB_ORDER: RightTab[] = ['findings', 'brief', 'questions', 'diff', 'audit'];
+const TAB_ORDER: RightTab[] = ['findings', 'brief', 'questions', 'audit'];
 
 interface ManualEditsTracker {
   title: boolean;
@@ -170,7 +159,22 @@ export default function App() {
     }
   });
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
-  const [projectsList] = useState<ProjectRecord[]>(SEED_PROJECTS);
+  const [projectsList, setProjectsList] = useState<ProjectRecord[]>(() =>
+    loadProjectsStore(),
+  );
+
+  const handleUpdateProjectAgreement = useCallback(
+    (projectId: string, agreement: ServiceAgreement) => {
+      setProjectsList((prev) => {
+        const next = prev.map((proj) =>
+          proj.id === projectId ? { ...proj, agreement } : proj,
+        );
+        saveProjectsStore(next);
+        return next;
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     const onPopState = () => {
@@ -262,9 +266,6 @@ export default function App() {
       activeOrg.defaultPreset ??
       initialSample.defaultPreset,
   );
-  const [industryPreset, setIndustryPreset] = useState<IndustryPreset | null>(
-    null,
-  );
   const [activeSampleId, setActiveSampleId] = useState<SampleRequest['id'] | null>(
     activeBrief?.sampleId ?? initialSample.id,
   );
@@ -275,10 +276,6 @@ export default function App() {
     activeBrief?.sourceText ?? initialSample.text,
   );
   const [payload, setPayload] = useState<ReviewPayload | null>(null);
-  const [previousReadinessScore, setPreviousReadinessScore] = useState<
-    number | null
-  >(null);
-  const [revisions, setRevisions] = useState<BriefRevisionSnapshot[]>([]);
   const [replyCount, setReplyCount] = useState<number>(0);
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
   const [isReplyDrawerOpen, setIsReplyDrawerOpen] = useState<boolean>(false);
@@ -409,44 +406,7 @@ export default function App() {
           response.payload,
           preserveEdits,
         );
-        const prevScore =
-          preserveRevision && payload
-            ? computeBriefReadiness(payload).score
-            : null;
-        const nextScore = computeBriefReadiness(response.payload, {
-          previousScore: prevScore,
-        }).score;
-        setPreviousReadinessScore(prevScore);
         setPayload(response.payload);
-        const snapLabel =
-          opts?.auditLabel ??
-          (opts?.auditSource === 'preset_change'
-            ? `Preset → ${ROLE_PRESETS[targetPreset].id}`
-            : 'Initial extract');
-        if (!preserveRevision) {
-          setRevisions([
-            {
-              version: 'v1',
-              label: snapLabel,
-              timestamp: new Date().toISOString(),
-              sourceText: text,
-              readinessScore: nextScore,
-              payload: response.payload,
-            },
-          ]);
-        } else {
-          setRevisions((prev) => [
-            ...prev,
-            {
-              version: `v${prev.length + 1}`,
-              label: snapLabel,
-              timestamp: new Date().toISOString(),
-              sourceText: text,
-              readinessScore: nextScore,
-              payload: response.payload,
-            },
-          ]);
-        }
         setAnalyzedText(text);
         setTransport(response.transport);
         setExecutionMode(response.mode);
@@ -608,42 +568,6 @@ export default function App() {
     setLeftView('edit');
   };
 
-  const handleRunHallucinationDemo = async () => {
-    setActiveSampleId(null);
-    setPreset('web_app');
-    setRawRequest(DEMO_HALLUCINATION_INPUT);
-    await executeExtraction(DEMO_HALLUCINATION_INPUT, 'web_app', {
-      preserveEdits: false,
-      auditSource: 'initial_extract',
-      auditLabel: 'Hallucination test case',
-    });
-    const guarded = applyAntiHallucinationGuard(
-      DEMO_HALLUCINATION_INPUT,
-      DEMO_HALLUCINATION_CANDIDATES,
-    );
-    setPayload((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        rejectedClaims: guarded.rejectedClaims,
-        hallucinationsCaught: guarded.hallucinationsCaught,
-        guardReport: {
-          ...prev.guardReport,
-          droppedCount:
-            prev.guardReport.droppedCount + guarded.guardReport.droppedCount,
-          hallucinationsCaught: guarded.hallucinationsCaught,
-          rejectedClaims: guarded.rejectedClaims,
-          events: [...prev.guardReport.events, ...guarded.guardReport.events],
-        },
-      };
-    });
-    setRightTab('findings');
-    setFindingsFilter('rejected');
-    showToast(
-      `Guardrail caught ${guarded.hallucinationsCaught} unverified claim(s) into rejectedClaims.`,
-    );
-  };
-
   const handleToggleSimulateApiOff = useCallback(() => {
     setSimulateApiOff((prev) => {
       const next = !prev;
@@ -695,23 +619,7 @@ export default function App() {
         true,
       );
 
-      const beforeReadiness = computeBriefReadiness(payload).score;
-      const afterReadiness = computeBriefReadiness(response.result.payload, {
-        previousScore: beforeReadiness,
-      });
-      setPreviousReadinessScore(beforeReadiness);
       setPayload(response.result.payload);
-      setRevisions((prev) => [
-        ...prev,
-        {
-          version: `v${prev.length + 1}`,
-          label: `Client Reply #${nextReplyNum}`,
-          timestamp: new Date().toISOString(),
-          sourceText: response.result.combinedSourceText,
-          readinessScore: afterReadiness.score,
-          payload: response.result.payload,
-        },
-      ]);
       setAnalyzedText(response.result.combinedSourceText);
       setRawRequest(response.result.combinedSourceText);
       setReplyCount(nextReplyNum);
@@ -748,7 +656,6 @@ export default function App() {
         preservedManualEditsCount: preservedCount,
         details: [
           ...response.result.auditEntry.details,
-          `Readiness updated: ${beforeReadiness} → ${afterReadiness.score} (${(afterReadiness.delta ?? 0) >= 0 ? `+${afterReadiness.delta ?? 0}` : afterReadiness.delta}).`,
           ...(preservedCount > 0
             ? [
                 `Preserved ${preservedCount} manually edited section(s) untouched.`,
@@ -1176,6 +1083,20 @@ export default function App() {
     }
   };
 
+  const handleMoveProjectGroup = useCallback(
+    (projectId: string, nextGroup: ProjectGroup) => {
+      setProjectsList((prev) => {
+        const next = prev.map((proj) =>
+          proj.id === projectId ? moveProjectToGroup(proj, nextGroup) : proj,
+        );
+        saveProjectsStore(next);
+        return next;
+      });
+      showToast(`Moved project to ${getProjectGroupLabel(nextGroup)}.`);
+    },
+    [showToast],
+  );
+
   const handleTabKeyDown = (
     e: KeyboardEvent<HTMLButtonElement>,
     current: RightTab,
@@ -1299,8 +1220,42 @@ export default function App() {
     }
   };
 
+  const handleGateAuthenticated = (user: AuthUser, targetOrgId?: string) => {
+    saveAuthUser(user);
+    saveDefaultPreset(user.defaultPreset);
+    setAuthUser(user);
+    if (
+      targetOrgId &&
+      workspaceStore.organizations.some((o) => o.id === targetOrgId)
+    ) {
+      const targetBrief =
+        workspaceStore.briefs.find((b) => b.orgId === targetOrgId) ?? null;
+      updateStore((prev) => ({
+        ...prev,
+        activeOrgId: targetOrgId,
+        activeBriefId: targetBrief?.id ?? prev.activeBriefId,
+      }));
+      if (targetBrief) {
+        handleOpenBrief(targetBrief.id);
+      }
+    }
+    showToast(
+      `Signed in as ${user.displayName}${user.orgName ? ` (${user.orgName})` : ''}.`,
+    );
+  };
+
   const activeDetailsProject = getProjectById(routeProjectId, projectsList);
   const manualEditCount = countManualEdits(manualEdits);
+
+  // Full-screen Login / Sign-Up gate renders BEFORE sidebar, header, or workspace mounts.
+  if (!authUser) {
+    return (
+      <>
+        <AuthGate onAuthenticated={handleGateAuthenticated} />
+        <Toast toast={toast} onDismiss={() => setToast(null)} />
+      </>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-paper text-ink">
@@ -1343,7 +1298,7 @@ export default function App() {
 
       <div className="flex min-w-0 flex-1 flex-col">
       {/* Top Two-Tier Editorial Header */}
-      <header className="sticky top-0 z-20 bg-surface">
+      <header className="no-print sticky top-0 z-20 bg-surface">
         {/* Row 1: Mobile Menu / Interactive Breadcrumb Switchers / Preset Switcher / Re-Ingest Reply */}
         <div className="border-b border-border-stone">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
@@ -1596,6 +1551,9 @@ export default function App() {
             project={activeDetailsProject}
             onBackToWorkspace={() => navigateToHome('workspace')}
             onOpenInReview={handleOpenProjectInReview}
+            onUpdateAgreement={handleUpdateProjectAgreement}
+            onMoveGroup={handleMoveProjectGroup}
+            onNotify={showToast}
           />
         </main>
       ) : orgBriefs.length === 0 ? (
@@ -1627,40 +1585,6 @@ export default function App() {
         id="main-workspace"
         className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6"
       >
-        <DemoRecipeBar
-          disabled={isExtracting || isMergingReply}
-          hasPayload={Boolean(payload)}
-          onRunMessyBrief={() => {
-            setActiveSampleId(null);
-            setPreset('landing_page');
-            setRawRequest(DEMO_MESSY_BRIEF);
-            setRightTab('findings');
-            void executeExtraction(DEMO_MESSY_BRIEF, 'landing_page', {
-              preserveEdits: false,
-              auditSource: 'initial_extract',
-              auditLabel: 'Demo messy brief (v1)',
-              toastOnDone: 'Loaded messy brief fixture (a).',
-            });
-          }}
-          onRunSampleReply={() => {
-            void handleMergeClientReply(MESSY_BRIEF_SAMPLE_REPLY);
-            setRightTab('diff');
-          }}
-          onRunInjection={() => {
-            setActiveSampleId(null);
-            setPreset('web_app');
-            setRawRequest(DEMO_INJECTION_PAYLOAD);
-            setRightTab('findings');
-            void executeExtraction(DEMO_INJECTION_PAYLOAD, 'web_app', {
-              preserveEdits: false,
-              auditSource: 'initial_extract',
-              auditLabel: 'Injection payload test',
-              toastOnDone:
-                'Neutralized instruction-override phrases (prompt_injection_neutralized).',
-            });
-          }}
-          onRunHallucinationTest={() => void handleRunHallucinationDemo()}
-        />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Left Column: Original Client Request Card */}
           <section
@@ -1883,32 +1807,7 @@ export default function App() {
               Structured Audit Findings and Editable Brief
             </h2>
 
-            {/* Underline Tab Bar matching Stitch Reference */}
-            {payload && (
-              <ReadinessMeterCard
-                payload={payload}
-                previousScore={previousReadinessScore}
-                rawText={analyzedText}
-                industryPreset={industryPreset}
-                onChangeIndustryPreset={(next) => {
-                  setIndustryPreset(next);
-                  if (next && payload) {
-                    setEditedQuestions(
-                      applyIndustryPresetToQuestions(
-                        payload.prioritizedQuestions,
-                        analyzedText,
-                        next,
-                      ),
-                    );
-                  } else if (payload) {
-                    setEditedQuestions(
-                      payload.prioritizedQuestions.map((q) => ({ ...q })),
-                    );
-                  }
-                }}
-              />
-            )}
-
+            {/* Underline Tab Bar sitting cleanly at the top of the right pane */}
             <div
               role="tablist"
               aria-label="Audit workspace sections"
@@ -1936,12 +1835,6 @@ export default function App() {
                     label: 'Client Questions',
                     count: editedQuestions.length,
                     badgeTone: 'peach' as const,
-                  },
-                  {
-                    id: 'diff',
-                    label: 'Brief Diff',
-                    count: revisions.length > 1 ? revisions.length : null,
-                    badgeTone: 'neutral' as const,
                   },
                   {
                     id: 'audit',
@@ -2007,7 +1900,7 @@ export default function App() {
                       const criticFindings = runDeterministicAdversarialCritic({
                         rawRequest: analyzedText,
                         payload,
-                        industryPreset,
+                        industryPreset: null,
                       });
                       const criticReport: AdversarialCheckReport = {
                         mode: 'deterministic_rule_fallback',
@@ -2139,20 +2032,6 @@ export default function App() {
                             void handleCopyPlainText();
                           })
                         }
-                      />
-                    )}
-                  </div>
-
-                  <div
-                    role="tabpanel"
-                    id="panel-diff"
-                    aria-labelledby="tab-diff"
-                    hidden={rightTab !== 'diff'}
-                  >
-                    {rightTab === 'diff' && (
-                      <BriefDiffPanel
-                        revisions={revisions}
-                        onOpenReplyDrawer={() => setIsReplyDrawerOpen(true)}
                       />
                     )}
                   </div>

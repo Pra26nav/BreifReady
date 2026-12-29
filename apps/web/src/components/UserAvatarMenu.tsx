@@ -69,7 +69,7 @@ export function UserAvatarMenu({
   }, [open]);
 
   const activeRoleLabel = user
-    ? user.role.replace('_', ' / ')
+    ? user.orgRoleLabel ?? user.role.replace('_', ' / ')
     : 'Guest (Owner preview)';
 
   return (

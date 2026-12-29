@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
+  Archive,
+  Bookmark,
   BookmarkCheck,
   Building2,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   FileText,
   FolderGit2,
   LayoutGrid,
@@ -47,11 +51,14 @@ function getInitials(name: string): string {
 function statusDotClass(status: ProjectStatus): string {
   switch (status) {
     case 'Verified':
+    case 'Completed':
       return 'bg-[#2f6b26]';
     case 'Active':
       return 'bg-[#5d823b]';
     case 'In Review':
       return 'bg-[#c97a49]';
+    case 'Upcoming':
+      return 'bg-[#5b6f82]';
     case 'Missing':
       return 'bg-[#b94a48]';
     default:
@@ -63,9 +70,12 @@ function statusPillClass(status: ProjectStatus): string {
   switch (status) {
     case 'Verified':
     case 'Active':
+    case 'Completed':
       return 'bg-confirmed-bg text-confirmed border-confirmed-border/60';
     case 'In Review':
       return 'bg-unclear-bg text-unclear border-unclear-border/60';
+    case 'Upcoming':
+      return 'bg-[#eef2f5] text-[#2F4858] border-[#c4d0da]';
     case 'Missing':
       return 'bg-missing-bg text-missing border-missing-border/60';
     default:
@@ -94,20 +104,21 @@ function SidebarContent({
   const [projectsOpen, setProjectsOpen] = useState(true);
   const [liveOpen, setLiveOpen] = useState(true);
   const [enrolledOpen, setEnrolledOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(true);
+  const [watchlistOpen, setWatchlistOpen] = useState(true);
 
   const liveProjects = projects.filter((p) => p.group === 'live');
   const enrolledProjects = projects.filter((p) => p.group === 'enrolled');
+  const historyProjects = projects.filter((p) => p.group === 'completed');
+  const watchlistProjects = projects.filter((p) => p.group === 'upcoming');
 
   const displayName = user ? user.displayName : 'Guest Visitor';
   const displayEmail = user ? user.email : 'Try First mode · local session';
   const activeRole = user
-    ? user.role === 'agency_pm'
-      ? 'Owner'
-      : user.role === 'designer'
-        ? 'Reviewer'
-        : user.role === 'developer'
-          ? 'Reviewer'
-          : 'Owner'
+    ? user.orgRoleLabel ??
+      (user.role === 'agency_pm' || user.role === 'founder'
+        ? 'Owner'
+        : 'Reviewer')
     : 'Owner';
 
   const handleProjectClick = (id: string) => {
@@ -302,7 +313,7 @@ function SidebarContent({
               aria-expanded={projectsOpen}
               className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle hover:bg-well hover:text-ink"
             >
-              <span>Projects ({projects.length})</span>
+              <span>Projects ({liveProjects.length + enrolledProjects.length})</span>
               {projectsOpen ? (
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
@@ -436,6 +447,146 @@ function SidebarContent({
                 </div>
               </div>
             )}
+
+            {/* History (Completed Projects) */}
+            <div className="mt-3 border-t border-border-stone pt-2.5">
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((o) => !o)}
+                aria-expanded={historyOpen}
+                className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle hover:bg-well hover:text-ink"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Archive className="h-3.5 w-3.5 text-confirmed" aria-hidden="true" />
+                  History ({historyProjects.length})
+                </span>
+                {historyOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+
+              {historyOpen && (
+                <ul className="mt-1 space-y-1 pl-1">
+                  {historyProjects.length === 0 ? (
+                    <li className="px-2 py-1 text-[11px] text-ink-subtle">
+                      No completed projects yet.
+                    </li>
+                  ) : (
+                    historyProjects.map((project) => {
+                      const isActive =
+                        activeRoute === 'project_details' &&
+                        activeProjectId === project.id;
+                      const doneDate =
+                        project.completedAt &&
+                        project.completedAt !== 'To be confirmed'
+                          ? project.completedAt
+                          : 'TBC';
+                      return (
+                        <li key={project.id}>
+                          <button
+                            type="button"
+                            onClick={() => handleProjectClick(project.id)}
+                            aria-current={isActive ? 'page' : undefined}
+                            className={`flex w-full flex-col gap-1 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                              isActive
+                                ? 'bg-brand-soft text-brand'
+                                : 'text-ink-muted hover:bg-well hover:text-ink'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5 text-xs font-medium">
+                              <CheckCircle2
+                                className="h-3 w-3 shrink-0 text-confirmed"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{project.name}</span>
+                            </span>
+                            <span className="flex items-center justify-between gap-2 pl-4.5 font-mono text-[9.5px] text-ink-subtle">
+                              <span>{doneDate}</span>
+                              <span className="rounded border border-border-stone bg-surface px-1 py-0 font-semibold text-ink-muted">
+                                {project.revision}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              )}
+            </div>
+
+            {/* Watchlist (Upcoming Projects) */}
+            <div className="mt-2 border-t border-border-stone pt-2.5">
+              <button
+                type="button"
+                onClick={() => setWatchlistOpen((o) => !o)}
+                aria-expanded={watchlistOpen}
+                className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-subtle hover:bg-well hover:text-ink"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Bookmark className="h-3.5 w-3.5 text-[#2F4858]" aria-hidden="true" />
+                  Watchlist ({watchlistProjects.length})
+                </span>
+                {watchlistOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+              </button>
+
+              {watchlistOpen && (
+                <ul className="mt-1 space-y-1 pl-1">
+                  {watchlistProjects.length === 0 ? (
+                    <li className="px-2 py-1 text-[11px] text-ink-subtle">
+                      No upcoming projects saved.
+                    </li>
+                  ) : (
+                    watchlistProjects.map((project) => {
+                      const isActive =
+                        activeRoute === 'project_details' &&
+                        activeProjectId === project.id;
+                      const kickoff =
+                        project.targetStart &&
+                        project.targetStart !== 'To be confirmed'
+                          ? project.targetStart
+                          : 'TBC';
+                      return (
+                        <li key={project.id}>
+                          <button
+                            type="button"
+                            onClick={() => handleProjectClick(project.id)}
+                            aria-current={isActive ? 'page' : undefined}
+                            className={`flex w-full flex-col gap-1 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                              isActive
+                                ? 'bg-brand-soft text-brand'
+                                : 'text-ink-muted hover:bg-well hover:text-ink'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5 text-xs font-medium">
+                              <Clock
+                                className="h-3 w-3 shrink-0 text-[#2F4858]"
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">{project.name}</span>
+                            </span>
+                            <span className="flex items-center justify-between gap-2 pl-4.5 font-mono text-[9.5px] text-ink-subtle">
+                              <span>Start: {kickoff}</span>
+                              {kickoff === 'TBC' && (
+                                <span className="rounded bg-[#F2ECE1] px-1 py-0 font-semibold text-[#7A6A4F]">
+                                  TBC
+                                </span>
+                              )}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })
+                  )}
+                </ul>
+              )}
+            </div>
           </>
         ) : (
           /* Collapsed Icon Rail with Hover Tooltips */
@@ -505,6 +656,52 @@ function SidebarContent({
                 </button>
               );
             })}
+
+            {/* Compact History & Watchlist rail indicators with tooltips */}
+            <span className="my-1 h-px w-6 bg-border-stone" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={() => {
+                if (historyProjects[0]) handleProjectClick(historyProjects[0].id);
+              }}
+              disabled={historyProjects.length === 0}
+              aria-label={`History (${historyProjects.length} completed)`}
+              title={`History — ${historyProjects.length} completed: ${historyProjects.map((p) => p.name).join(', ') || 'None'}`}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-lg border transition-colors disabled:opacity-40 ${
+                activeRoute === 'project_details' &&
+                historyProjects.some((p) => p.id === activeProjectId)
+                  ? 'border-confirmed bg-confirmed-bg text-confirmed'
+                  : 'border-border-stone bg-surface text-confirmed hover:border-confirmed hover:bg-confirmed-bg'
+              }`}
+            >
+              <Archive className="h-4 w-4" aria-hidden="true" />
+              <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-confirmed px-0.5 font-mono text-[8.5px] font-bold text-white">
+                {historyProjects.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (watchlistProjects[0])
+                  handleProjectClick(watchlistProjects[0].id);
+              }}
+              disabled={watchlistProjects.length === 0}
+              aria-label={`Watchlist (${watchlistProjects.length} upcoming)`}
+              title={`Watchlist — ${watchlistProjects.length} upcoming: ${watchlistProjects.map((p) => p.name).join(', ') || 'None'}`}
+              className={`relative flex h-9 w-9 items-center justify-center rounded-lg border transition-colors disabled:opacity-40 ${
+                activeRoute === 'project_details' &&
+                watchlistProjects.some((p) => p.id === activeProjectId)
+                  ? 'border-[#2F4858] bg-[#eef2f5] text-[#2F4858]'
+                  : 'border-border-stone bg-surface text-[#2F4858] hover:border-[#2F4858] hover:bg-[#eef2f5]'
+              }`}
+            >
+              <Bookmark className="h-4 w-4" aria-hidden="true" />
+              <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#2F4858] px-0.5 font-mono text-[8.5px] font-bold text-white">
+                {watchlistProjects.length}
+              </span>
+            </button>
           </div>
         )}
       </nav>
@@ -570,7 +767,7 @@ export function Sidebar(props: SidebarProps) {
       {/* Desktop Sticky Collapsible Rail */}
       <aside
         aria-label="Primary sidebar navigation"
-        className={`sticky top-0 hidden h-screen shrink-0 border-r border-border-stone transition-[width] duration-200 ease-in-out lg:block ${
+        className={`no-print sticky top-0 hidden h-screen shrink-0 border-r border-border-stone transition-[width] duration-200 ease-in-out lg:block ${
           props.collapsed ? 'w-[64px]' : 'w-[240px]'
         }`}
       >
@@ -580,7 +777,7 @@ export function Sidebar(props: SidebarProps) {
       {/* Mobile / Narrow-Viewport Drawer */}
       {props.mobileOpen && (
         <div
-          className="fixed inset-0 z-50 flex lg:hidden"
+          className="no-print fixed inset-0 z-50 flex lg:hidden"
           role="dialog"
           aria-modal="true"
           aria-label="Navigation menu"

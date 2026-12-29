@@ -21,7 +21,7 @@ export function Toast({ toast, onDismiss }: ToastProps) {
       role="status"
       aria-live="polite"
       aria-atomic="true"
-      className="fixed right-4 bottom-4 z-50 max-w-sm"
+      className="no-print fixed right-4 bottom-4 z-50 max-w-sm"
     >
       <div
         className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-xs font-medium shadow-lg ${

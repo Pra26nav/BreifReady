@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
@@ -5,6 +6,7 @@ import {
   CircleDashed,
   Code2,
   DollarSign,
+  FileSignature,
   FileSearch,
   Layers,
   UserCheck,
@@ -16,14 +18,21 @@ import {
   TO_BE_CONFIRMED,
 } from '@briefready/analyzer';
 import {
+  getProjectGroupLabel,
   normalizeGroundedValue,
+  type ProjectGroup,
   type ProjectRecord,
+  type ServiceAgreement,
 } from '../lib/projectsStore';
+import { ServiceAgreementCard } from './ServiceAgreementCard';
 
 interface ProjectDetailsPageProps {
   project: ProjectRecord | null;
   onBackToWorkspace: () => void;
   onOpenInReview: (project: ProjectRecord) => void;
+  onUpdateAgreement: (projectId: string, agreement: ServiceAgreement) => void;
+  onMoveGroup: (projectId: string, nextGroup: ProjectGroup) => void;
+  onNotify: (text: string, kind?: 'success' | 'error') => void;
 }
 
 function UnresolvedBadge() {
@@ -39,7 +48,12 @@ export function ProjectDetailsPage({
   project,
   onBackToWorkspace,
   onOpenInReview,
+  onUpdateAgreement,
+  onMoveGroup,
+  onNotify,
 }: ProjectDetailsPageProps) {
+  const [activeTab, setActiveTab] = useState<'overview' | 'agreement'>('overview');
+
   if (!project) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6">
@@ -78,7 +92,7 @@ export function ProjectDetailsPage({
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-7 sm:px-6">
       {/* Top Action Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={onBackToWorkspace}
@@ -99,40 +113,145 @@ export function ProjectDetailsPage({
       </div>
 
       {/* Header Card */}
-      <header className="rounded-2xl border border-border-stone bg-surface p-6 shadow-[0_1px_2px_rgba(27,27,24,0.03)]">
-        <div className="flex flex-wrap items-center gap-2">
-          <span
-            className={`rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide ${
-              project.group === 'live'
-                ? 'border-confirmed-border/70 bg-confirmed-bg text-confirmed'
-                : 'border-border-strong bg-well text-ink-muted'
-            }`}
+      <header className="no-print rounded-2xl border border-border-stone bg-surface p-6 shadow-[0_1px_2px_rgba(27,27,24,0.03)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold uppercase tracking-wide ${
+                project.group === 'live' || project.group === 'completed'
+                  ? 'border-confirmed-border/70 bg-confirmed-bg text-confirmed'
+                  : project.group === 'upcoming'
+                    ? 'border-[#c4d0da] bg-[#eef2f5] text-[#2F4858]'
+                    : 'border-border-strong bg-well text-ink-muted'
+              }`}
+            >
+              {getProjectGroupLabel(project.group)}
+            </span>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                project.status === 'Verified' ||
+                project.status === 'Active' ||
+                project.status === 'Completed'
+                  ? 'border-confirmed-border/70 bg-confirmed-bg text-confirmed'
+                  : project.status === 'In Review'
+                    ? 'border-unclear-border/70 bg-unclear-bg text-unclear'
+                    : project.status === 'Upcoming'
+                      ? 'border-[#c4d0da] bg-[#eef2f5] text-[#2F4858]'
+                      : 'border-missing-border/70 bg-missing-bg text-missing'
+              }`}
+            >
+              {project.status}
+            </span>
+            <span className="rounded border border-border-stone bg-well px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink-muted">
+              {project.revision}
+            </span>
+          </div>
+
+          {/* Quick Move Lifecycle Action */}
+          <div
+            className="inline-flex items-center gap-1 rounded-lg border border-border-stone bg-well p-1"
+            role="group"
+            aria-label="Move project lifecycle group"
           >
-            {project.group === 'live' ? 'Live' : 'Enrolled'}
-          </span>
-          <span
-            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-              project.status === 'Verified' || project.status === 'Active'
-                ? 'border-confirmed-border/70 bg-confirmed-bg text-confirmed'
-                : project.status === 'In Review'
-                  ? 'border-unclear-border/70 bg-unclear-bg text-unclear'
-                  : 'border-missing-border/70 bg-missing-bg text-missing'
-            }`}
-          >
-            {project.status}
-          </span>
-          <span className="rounded border border-border-stone bg-well px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink-muted">
-            {project.revision}
-          </span>
+            <span className="px-1.5 font-mono text-[10px] font-medium uppercase tracking-wide text-ink-subtle">
+              Move:
+            </span>
+            {(
+              [
+                { id: 'live', label: 'Live' },
+                { id: 'upcoming', label: 'Watchlist' },
+                { id: 'completed', label: 'History' },
+              ] as const
+            ).map((opt) => {
+              const active = project.group === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onMoveGroup(project.id, opt.id)}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? 'border border-border-strong bg-surface text-ink shadow-xs'
+                      : 'border border-transparent text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <h1 className="mt-3 font-serif text-3xl font-bold tracking-tight text-ink">
           {project.name}
         </h1>
-        <p className="mt-1 font-mono text-xs text-ink-subtle">
-          Client / Org: <span className="text-ink-muted">{project.client}</span>
-        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-xs text-ink-subtle">
+          <span>
+            Client / Org: <span className="text-ink-muted">{project.client}</span>
+          </span>
+          {project.group === 'completed' && (
+            <span>
+              Completed:{' '}
+              <span className="text-confirmed">
+                {normalizeGroundedValue(project.completedAt)}
+              </span>
+            </span>
+          )}
+          {project.group === 'upcoming' && (
+            <span>
+              Target Start:{' '}
+              <span className="text-[#2F4858]">
+                {normalizeGroundedValue(project.targetStart)}
+              </span>
+            </span>
+          )}
+        </div>
+
+        {/* Overview vs Service Agreement Tabs */}
+        <div
+          role="tablist"
+          aria-label="Project detail sections"
+          className="mt-5 flex items-center gap-5 border-t border-border-stone pt-3"
+        >
+          <button
+            role="tab"
+            aria-selected={activeTab === 'overview'}
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            className={`border-b-2 pb-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'overview'
+                ? 'border-brand text-ink'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            Overview &amp; Readiness
+          </button>
+          <button
+            role="tab"
+            aria-selected={activeTab === 'agreement'}
+            type="button"
+            onClick={() => setActiveTab('agreement')}
+            className={`inline-flex items-center gap-1.5 border-b-2 pb-1.5 text-xs font-semibold transition-colors ${
+              activeTab === 'agreement'
+                ? 'border-[#2F4858] text-[#1E2E36]'
+                : 'border-transparent text-ink-muted hover:text-ink'
+            }`}
+          >
+            <FileSignature className="h-3.5 w-3.5" aria-hidden="true" />
+            Service Agreement
+          </button>
+        </div>
       </header>
+
+      {activeTab === 'agreement' ? (
+        <ServiceAgreementCard
+          project={project}
+          onUpdateAgreement={(next) => onUpdateAgreement(project.id, next)}
+          onNotify={onNotify}
+        />
+      ) : (
+        <>
 
       {/* Core Metadata Card */}
       <section
@@ -353,6 +472,8 @@ export function ProjectDetailsPage({
           </ul>
         </section>
       </div>
+        </>
+      )}
     </div>
   );
 }
