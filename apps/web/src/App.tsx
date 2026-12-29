@@ -134,6 +134,17 @@ import {
   type SettingsTab,
 } from './components/WorkspaceSettingsModal';
 import { UserAvatarMenu } from './components/UserAvatarMenu';
+import { NotificationsBell } from './components/NotificationsBell';
+import { VoiceBriefAssistant } from './components/VoiceBriefAssistant';
+import {
+  appendNotification,
+  loadNotificationsState,
+  markAllNotificationsRead,
+  markNotificationRead,
+  saveNotificationsState,
+  type NotificationItem,
+  type NotificationsState,
+} from './lib/notificationsStore';
 import { FirstBriefTour, type TourStepIndex } from './components/FirstBriefTour';
 import { AuthGate } from './components/AuthGate';
 import { AuthModal } from './components/AuthModal';
@@ -229,6 +240,28 @@ export default function App() {
     loadBotHistory(),
   );
   const [botDrawerOpen, setBotDrawerOpen] = useState<boolean>(false);
+  const [notificationsState, setNotificationsState] =
+    useState<NotificationsState>(() => loadNotificationsState());
+  const [detailsTabRequest, setDetailsTabRequest] = useState<{
+    tab: 'overview' | 'agreement' | 'chat' | 'ask';
+    nonce: number;
+  } | null>(null);
+
+  const pushNotification = useCallback((item: NotificationItem) => {
+    setNotificationsState((prev) => {
+      const next = appendNotification(prev, item);
+      saveNotificationsState(next);
+      return next;
+    });
+  }, []);
+
+  const handleMarkAllNotificationsRead = useCallback(() => {
+    setNotificationsState((prev) => {
+      const next = markAllNotificationsRead(prev);
+      saveNotificationsState(next);
+      return next;
+    });
+  }, []);
 
   const handleUpdateBotHistory = useCallback(
     (projectId: string, next: BotMessage[]) => {
@@ -253,8 +286,25 @@ export default function App() {
         saveChatStore(next);
         return next;
       });
+      if (msg.channel === 'client') {
+        const targetProj = projectsList.find((p) => p.id === msg.projectId);
+        pushNotification({
+          id: `notif-chat-${created.id}`,
+          projectId: msg.projectId,
+          projectName: targetProj?.name ?? 'Active Project',
+          kind: 'client_message',
+          title: `New client channel note from ${msg.senderName}`,
+          detail: msg.body.slice(0, 140),
+          timestamp: created.timestamp,
+          target: {
+            type: 'project_details',
+            projectId: msg.projectId,
+            tab: 'chat',
+          },
+        });
+      }
     },
-    [],
+    [projectsList, pushNotification],
   );
 
   const handleUpdateProjectAgreement = useCallback(
@@ -790,6 +840,45 @@ export default function App() {
           ? `Merged Reply #${nextReplyNum}: flipped ${response.result.resolvedItems.length} item${response.result.resolvedItems.length === 1 ? '' : 's'} to Confirmed.`
           : `Merged Reply #${nextReplyNum} into transcript.`,
       );
+
+      const targetProject =
+        projectsList.find((p) => p.linkedBriefId === activeBrief?.id) ??
+        projectsList[0];
+
+      if (response.result.resolvedItems.length > 0) {
+        pushNotification({
+          id: `notif-reingest-${Date.now()}`,
+          projectId: targetProject?.id,
+          projectName: editedTitle || targetProject?.name || 'Active Brief',
+          kind: 'reingest_flip',
+          title: `Re-Ingest #${nextReplyNum} flipped ${response.result.resolvedItems.length} item${response.result.resolvedItems.length === 1 ? '' : 's'} to Confirmed`,
+          detail: response.result.resolvedItems
+            .slice(0, 2)
+            .map((item) => item.label)
+            .join(' · '),
+          timestamp: new Date().toISOString(),
+          target: {
+            type: 'workspace',
+            rightTab: 'audit',
+            briefId: activeBrief?.id,
+          },
+        });
+      } else if (response.result.payload.missingItems.length > 0) {
+        pushNotification({
+          id: `notif-tbc-${Date.now()}`,
+          projectId: targetProject?.id,
+          projectName: editedTitle || targetProject?.name || 'Active Brief',
+          kind: 'tbc_warning',
+          title: `${response.result.payload.missingItems.length} To be confirmed item(s) still open`,
+          detail: `Reply #${nextReplyNum} merged, but key decisions remain unconfirmed.`,
+          timestamp: new Date().toISOString(),
+          target: {
+            type: 'workspace',
+            rightTab: 'questions',
+            briefId: activeBrief?.id,
+          },
+        });
+      }
     } catch {
       showToast('Failed to merge client reply.', 'error');
     } finally {
@@ -1698,6 +1787,31 @@ export default function App() {
                 </>
               )}
 
+              <NotificationsBell
+                state={notificationsState}
+                onSelectNotification={(item) => {
+                  setNotificationsState((prev) => {
+                    const next = markNotificationRead(prev, item.id);
+                    saveNotificationsState(next);
+                    return next;
+                  });
+                  if (item.target.type === 'project_details') {
+                    setDetailsTabRequest({
+                      tab: item.target.tab,
+                      nonce: Date.now(),
+                    });
+                    navigateToProject(item.target.projectId);
+                  } else {
+                    if (item.target.briefId) {
+                      handleOpenBrief(item.target.briefId);
+                    }
+                    navigateToHome('workspace');
+                    setRightTab(item.target.rightTab);
+                  }
+                }}
+                onMarkAllRead={handleMarkAllNotificationsRead}
+              />
+
               <UserAvatarMenu
                 user={authUser}
                 organizations={workspaceStore.organizations}
@@ -1878,6 +1992,8 @@ export default function App() {
             botHistory={botHistoryStore[activeChatProject.id] ?? []}
             senderName={currentSenderName}
             senderRole={currentOrgRole}
+            requestedTab={detailsTabRequest?.tab ?? null}
+            requestedTabNonce={detailsTabRequest?.nonce}
             onSendMessage={handleSendChatMessage}
             onUpdateBotHistory={handleUpdateBotHistory}
             onSendToReingest={(proj, msg) =>
@@ -2540,6 +2656,12 @@ export default function App() {
           </div>
         </div>
       )}
+
+      <VoiceBriefAssistant
+        sidebarCollapsed={sidebarCollapsed}
+        project={activeChatProject}
+        reviewPayload={payload}
+      />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
       </div>

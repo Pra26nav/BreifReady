@@ -81,7 +81,8 @@ type DocIntent =
   | 'termination'
   | 'ip_confidentiality'
   | 'summary'
-  | 'revisions';
+  | 'revisions'
+  | 'missing_items';
 
 const INTENT_PATTERNS: Array<{ intent: DocIntent; pattern: RegExp }> = [
   {
@@ -126,6 +127,11 @@ const INTENT_PATTERNS: Array<{ intent: DocIntent; pattern: RegExp }> = [
     intent: 'roles_legal',
     pattern:
       /\b(client(\s+name|\s+address)?|freelancer(\s+name|\s+address)?|content[\s_]?owner|owner|team|members?|roles?|who\s+owns|address|signed|party|parties|reviewer|viewer)\b/i,
+  },
+  {
+    intent: 'missing_items',
+    pattern:
+      /\b(missing|unresolved|to\s+be\s+confirmed|tbc|open\s+questions?|blockers?|gaps?|unconfirmed|pending\s+decisions?|unclear|what(?:'s|\s+is)\s+left|not\s+specified)\b/i,
   },
   {
     intent: 'summary',
@@ -427,6 +433,62 @@ export function answerProjectQuestion(
         );
       } else {
         answerLines.push(`Roles & Ownership: ${TO_BE_CONFIRMED}.`);
+      }
+    }
+
+    if (intent === 'missing_items') {
+      const missingFromReview =
+        reviewPayload?.missingItems.map((m) => m.label) ?? [];
+      const unclearFromReview =
+        reviewPayload?.unclearItems.map((u) => u.label) ?? [];
+      const tbcProjectFields: string[] = [];
+      if (!isSet(project.budget) && a.totalFeeInr === null) {
+        tbcProjectFields.push('Budget / Total fee');
+      }
+      if (!isSet(project.deadline) && !isSet(a.finalDeliveryDate)) {
+        tbcProjectFields.push('Deadline / Final delivery date');
+      }
+      if (!isSet(project.contentOwner)) {
+        tbcProjectFields.push('content_owner');
+      }
+      if (project.techStack.length === 0) {
+        tbcProjectFields.push('Tech stack');
+      }
+      if (a.terminationNoticeDays === null) {
+        tbcProjectFields.push('Termination notice days');
+      }
+
+      const parts: string[] = [];
+      if (missingFromReview.length > 0) {
+        parts.push(
+          `Missing review items (${missingFromReview.length}): ${missingFromReview.slice(0, 5).join('; ')}.`,
+        );
+      }
+      if (unclearFromReview.length > 0) {
+        parts.push(
+          `Unclear items needing confirmation (${unclearFromReview.length}): ${unclearFromReview.slice(0, 4).join('; ')}.`,
+        );
+      }
+      if (tbcProjectFields.length > 0) {
+        parts.push(
+          `Fields still marked To be confirmed: ${tbcProjectFields.join(', ')}.`,
+        );
+      }
+
+      if (parts.length > 0) {
+        pushFact(
+          parts.join(' '),
+          missingFromReview.length > 0 || unclearFromReview.length > 0
+            ? 'Review Findings · Missing & Unclear'
+            : 'Project Document · TBC Fields',
+          parts[0]!,
+        );
+      } else {
+        pushFact(
+          `No missing items or To be confirmed blockers are currently flagged for ${project.name}.`,
+          'Review Findings & Project Metadata',
+          `${project.name} (${project.revision})`,
+        );
       }
     }
 

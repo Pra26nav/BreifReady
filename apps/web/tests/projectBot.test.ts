@@ -82,4 +82,15 @@ describe('Project Findings Assistant (projectBot)', () => {
       expect(ans.status).not.toBe('OUT_OF_SCOPE_REFUSED');
     }
   });
+
+  it('reports missing / To be confirmed items accurately for voice brief queries', () => {
+    const startup = getProjectById('startup-marketing-site')!;
+    const ans = answerProjectQuestion(
+      'What is missing or still To be confirmed?',
+      startup,
+    );
+    expect(ans.status).toBe('ANSWERED');
+    expect(ans.text).toMatch(/To be confirmed/i);
+    expect(ans.citations.length).toBeGreaterThanOrEqual(1);
+  });
 });

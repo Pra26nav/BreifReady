@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bot,
@@ -41,6 +41,8 @@ interface ProjectDetailsPageProps {
   botHistory: BotMessage[];
   senderName: string;
   senderRole: OrgRole;
+  requestedTab?: 'overview' | 'agreement' | 'chat' | 'ask' | null;
+  requestedTabNonce?: number;
   onSendMessage: (msg: Omit<ChatMessage, 'id' | 'timestamp'>) => void;
   onUpdateBotHistory: (projectId: string, next: BotMessage[]) => void;
   onSendToReingest: (project: ProjectRecord, message: ChatMessage) => void;
@@ -67,6 +69,8 @@ export function ProjectDetailsPage({
   botHistory,
   senderName,
   senderRole,
+  requestedTab,
+  requestedTabNonce,
   onSendMessage,
   onUpdateBotHistory,
   onSendToReingest,
@@ -79,6 +83,12 @@ export function ProjectDetailsPage({
   const [activeTab, setActiveTab] = useState<
     'overview' | 'agreement' | 'chat' | 'ask'
   >('overview');
+
+  useEffect(() => {
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab, requestedTabNonce]);
 
   if (!project) {
     return (
